@@ -48,6 +48,7 @@ describe('Tests & Test Builder Feature Integration (Stage S07)', () => {
     shuffleQuestions: true,
     shuffleOptions: true,
     releaseMode: 'ON_FINALIZATION' as const,
+    multipleChoiceScoring: 'EXACT_MATCH' as const,
     passScore: 5.0,
     totalPoints: 2.0,
     isPublished: false,

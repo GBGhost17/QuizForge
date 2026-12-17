@@ -10,7 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { ResultReleaseMode, TestMode } from '@prisma/client';
+import { MultipleChoiceScoring, ResultReleaseMode, TestMode } from '@prisma/client';
 
 export class UpdateTestDto {
   @ApiPropertyOptional({
@@ -91,6 +91,14 @@ export class UpdateTestDto {
   @IsOptional()
   @IsEnum(ResultReleaseMode, { message: 'Chế độ công bố kết quả không hợp lệ' })
   releaseMode?: ResultReleaseMode;
+
+  @ApiPropertyOptional({
+    enum: MultipleChoiceScoring,
+    description: 'Cách tính điểm câu hỏi trắc nghiệm nhiều đáp án',
+  })
+  @IsOptional()
+  @IsEnum(MultipleChoiceScoring, { message: 'Cách tính điểm trắc nghiệm không hợp lệ' })
+  multipleChoiceScoring?: MultipleChoiceScoring;
 
   @ApiPropertyOptional({
     example: 6.0,

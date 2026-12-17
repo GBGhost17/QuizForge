@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   CheckCircle,
+  ClipboardList,
   Clock,
   Copy,
   Edit3,
@@ -204,6 +205,20 @@ export function TestDetailPage() {
                 <span className="hidden sm:inline">Xuất bản</span>
               </Button>
             </>
+          )}
+
+          {(isPublished || isClosed) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(`/tests/${test.id}/submissions`)}
+              className="flex items-center gap-1.5"
+              title="Xem bài nộp"
+              aria-label="Xem bài nộp"
+            >
+              <ClipboardList className="h-4 w-4" />
+              <span className="hidden sm:inline">Bài nộp</span>
+            </Button>
           )}
 
           {isPublished && (

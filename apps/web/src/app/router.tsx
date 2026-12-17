@@ -19,6 +19,10 @@ import { JoinSessionPage } from '../pages/attempts/JoinSessionPage';
 import { TakeTestPage } from '../pages/attempts/TakeTestPage';
 import { AttemptSubmittedPage } from '../pages/attempts/AttemptSubmittedPage';
 import { AttemptsHistoryPage } from '../pages/attempts/AttemptsHistoryPage';
+import { SubmissionsPage } from '../pages/submissions/SubmissionsPage';
+import { TestSubmissionsPage } from '../pages/submissions/TestSubmissionsPage';
+import { SubmissionGradingPage } from '../pages/submissions/SubmissionGradingPage';
+import { ResultPage } from '../pages/results/ResultPage';
 
 export const router = createBrowserRouter([
   {
@@ -115,10 +119,34 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: 'tests/:id/submissions',
+        element: (
+          <ProtectedRoute>
+            <TestSubmissionsPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'tests/:id/submissions/:attemptId',
+        element: (
+          <ProtectedRoute>
+            <SubmissionGradingPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
         path: 'submissions',
         element: (
           <ProtectedRoute>
-            <PlaceholderPage title="Bài nộp & Chấm thi" />
+            <SubmissionsPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'results/:attemptId',
+        element: (
+          <ProtectedRoute>
+            <ResultPage />
           </ProtectedRoute>
         ),
       },

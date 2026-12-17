@@ -81,6 +81,16 @@ export const AttemptSubmittedPage: React.FC = () => {
         </div>
 
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+          {attempt?.status === 'RELEASED' && (
+            <Button
+              variant="primary"
+              className="w-full sm:w-auto"
+              onClick={() => navigate(`/results/${attempt.id}`)}
+            >
+              <CheckCircle2 className="w-4 h-4 mr-2" />
+              Xem kết quả
+            </Button>
+          )}
           <Button
             variant="outline"
             className="w-full sm:w-auto"
