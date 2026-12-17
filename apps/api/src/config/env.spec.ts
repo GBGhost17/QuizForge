@@ -1,5 +1,5 @@
 import { loadEnv } from './env';
-import { DEFAULT_JWT_SECRET } from '../modules/auth/auth.constants';
+import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
 describe('loadEnv() startup validation', () => {
   const originalNodeEnv = process.env.NODE_ENV;
@@ -70,7 +70,7 @@ describe('loadEnv() startup validation', () => {
   });
 
   it('rejects the development JWT_SECRET in production', () => {
-    setEnv('production', DEFAULT_JWT_SECRET);
+    setEnv('production', DEV_JWT_SECRET);
 
     expect(() => loadEnv()).toThrow(/JWT_SECRET: must not be a placeholder or development secret/);
   });

@@ -1,21 +1,17 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
 import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  DEFAULT_JWT_ACCESS_EXPIRES_IN,
-  DEFAULT_JWT_REFRESH_EXPIRES_IN,
-  DEFAULT_JWT_SECRET,
-  PASSWORD_RESET_TOKEN_EXPIRES_HOURS,
-} from './auth.constants';
+import { AUTH_CONFIG, type AuthConfig } from './auth.config';
+import { PASSWORD_RESET_TOKEN_EXPIRES_HOURS } from './auth.constants';
 import { ForgotPasswordDto, LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
 import type { AuthPayload, AuthResponse, UserProfile } from '@quizforge/shared-types';
 
@@ -26,13 +22,9 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    @Inject(AUTH_CONFIG) private readonly authConfig: AuthConfig,
   ) {
-    const rawRefreshExpires = this.configService.get<string>(
-      'JWT_REFRESH_EXPIRES_IN',
-      DEFAULT_JWT_REFRESH_EXPIRES_IN,
-    );
-    this.refreshExpiresInMs = this.parseDurationToMs(rawRefreshExpires);
+    this.refreshExpiresInMs = this.parseDurationToMs(this.authConfig.refreshExpiresIn);
   }
 
   // -------------------------------------------------------------
@@ -365,13 +357,13 @@ export class AuthService {
       role: user.role,
     };
 
-    const secret = this.configService.get<string>('JWT_SECRET', DEFAULT_JWT_SECRET);
-    const expiresIn = this.configService.get<string>(
-      'JWT_ACCESS_EXPIRES_IN',
-      DEFAULT_JWT_ACCESS_EXPIRES_IN,
-    ) as `${number}s` | `${number}m` | `${number}h` | `${number}d`;
+    const expiresIn = this.authConfig.accessExpiresIn as
+      `${number}s` | `${number}m` | `${number}h` | `${number}d`;
 
-    return this.jwtService.signAsync(payload, { secret, expiresIn });
+    return this.jwtService.signAsync(payload, {
+      secret: this.authConfig.jwtSecret,
+      expiresIn,
+    });
   }
 
   private async generateAuthResponse(user: {

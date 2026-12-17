@@ -1,7 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { AuthConfig } from '../auth.config';
 import { JwtStrategy } from './jwt.strategy';
 
 describe('JwtStrategy', () => {
@@ -23,16 +23,37 @@ describe('JwtStrategy', () => {
     },
   };
 
-  const mockConfigService = {
-    get: jest.fn().mockReturnValue('test-secret'),
+  const mockAuthConfig: AuthConfig = {
+    jwtSecret: 'test-secret',
+    accessExpiresIn: '15m',
+    refreshExpiresIn: '7d',
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
-    strategy = new JwtStrategy(
-      mockConfigService as unknown as ConfigService,
+    strategy = new JwtStrategy(mockAuthConfig, mockPrisma as unknown as PrismaService);
+  });
+
+  it('uses the shared AUTH_CONFIG secret for verification', () => {
+    const strategyWithConfig = new JwtStrategy(
+      { ...mockAuthConfig, jwtSecret: 'another-shared-secret' },
       mockPrisma as unknown as PrismaService,
     );
+    const provider = (
+      strategyWithConfig as unknown as {
+        _secretOrKeyProvider: (
+          request: unknown,
+          token: string,
+          done: (error: unknown, secret?: string) => void,
+        ) => void;
+      }
+    )._secretOrKeyProvider;
+
+    let resolvedSecret: string | undefined;
+    provider({}, 'token', (_error, secret) => {
+      resolvedSecret = secret;
+    });
+    expect(resolvedSecret).toBe('another-shared-secret');
   });
 
   it('validates and returns user profile if user exists in database', async () => {

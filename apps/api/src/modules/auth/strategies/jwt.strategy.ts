@@ -1,21 +1,20 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { DEFAULT_JWT_SECRET } from '../auth.constants';
+import { AUTH_CONFIG, type AuthConfig } from '../auth.config';
 import type { AuthPayload, UserProfile } from '@quizforge/shared-types';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
-    configService: ConfigService,
+    @Inject(AUTH_CONFIG) authConfig: AuthConfig,
     private readonly prisma: PrismaService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET', DEFAULT_JWT_SECRET),
+      secretOrKey: authConfig.jwtSecret,
     });
   }
 

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { DEFAULT_JWT_SECRET } from '../modules/auth/auth.constants';
+import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
 /**
  * Production must never run with the committed development secret or a placeholder.
@@ -8,7 +8,7 @@ import { DEFAULT_JWT_SECRET } from '../modules/auth/auth.constants';
  */
 function isPlaceholderSecret(secret: string): boolean {
   return (
-    secret === DEFAULT_JWT_SECRET ||
+    secret === DEV_JWT_SECRET ||
     /\b(placeholder|changeme|change[_-]?me|your[_-]?secret|example)\b/i.test(secret) ||
     /change[_-]?in[_-]?production/i.test(secret)
   );
@@ -56,7 +56,7 @@ export const EnvSchema = z
 export type Env = z.infer<typeof EnvSchema>;
 
 /** Format issues as `NAME: reason` only — never include the received value of a secret. */
-function formatEnvIssues(error: z.ZodError): string {
+export function formatEnvIssues(error: z.ZodError): string {
   return error.issues
     .map((issue) => `${issue.path.join('.') || 'environment'}: ${issue.message}`)
     .join('; ');
