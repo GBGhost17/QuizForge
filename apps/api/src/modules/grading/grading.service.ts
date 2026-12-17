@@ -493,6 +493,13 @@ export class GradingService {
       throw new BadRequestException('Cần nhập lý do khi chỉnh sửa điểm hoặc nhận xét đã chấm');
     }
 
+    // No-op trên bài đã chấm: không ghi audit, không đụng trạng thái/mốc finalizedAt, gradedAt.
+    // Chấm lần đầu (chưa có Grade) vẫn phải đi vào transaction để tạo điểm và audit.
+    const hasChanges = !hasPreviousGrade || isScoreChanged || isFeedbackChanged;
+    if (!hasChanges) {
+      return { success: true, score };
+    }
+
     await this.prisma.$transaction(async (tx) => {
       await tx.answer.update({
         where: { id: answerId },
@@ -540,8 +547,9 @@ export class GradingService {
       });
       const totalScore = roundScore(allAnswers.reduce((sum, item) => sum + (item.score ?? 0), 0));
 
-      // Chỉnh điểm sau khi finalize: mở lại bài (PENDING_REVIEW, xóa finalizedAt)
+      // Chỉnh điểm/feedback có thay đổi sau khi finalize: mở lại bài (PENDING_REVIEW, xóa finalizedAt)
       // để điểm, trạng thái và mốc thời gian luôn nhất quán; phải finalize lại trước khi phát hành.
+      // Trường hợp no-op đã return ở trên nên finalizedAt/gradedAt được giữ nguyên.
       const reopenUpdate =
         answer.attempt.status === 'FINALIZED'
           ? { status: 'PENDING_REVIEW' as const, finalizedAt: null }

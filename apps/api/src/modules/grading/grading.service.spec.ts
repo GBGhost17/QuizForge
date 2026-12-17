@@ -214,6 +214,92 @@ describe('GradingService', () => {
         }),
       );
     });
+
+    it('does not write or reopen a finalized attempt when score and feedback are unchanged', async () => {
+      setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Đạt' });
+
+      const result = await service.gradeAnswer('teacher-1', 'answer-1', {
+        score: 8,
+        feedback: 'Đạt',
+      });
+
+      expect(result).toEqual({ success: true, score: 8 });
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrisma.answer.update).not.toHaveBeenCalled();
+      expect(mockPrisma.grade.upsert).not.toHaveBeenCalled();
+      expect(mockPrisma.gradingAudit.create).not.toHaveBeenCalled();
+      expect(mockPrisma.attempt.update).not.toHaveBeenCalled();
+    });
+
+    it('requires a reason for a feedback-only edit on a finalized attempt', async () => {
+      setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Cũ' });
+
+      await expect(
+        service.gradeAnswer('teacher-1', 'answer-1', { score: 8, feedback: 'Mới' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('reopens a finalized attempt and audits a feedback-only edit with a reason', async () => {
+      setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Cũ' });
+
+      await service.gradeAnswer('teacher-1', 'answer-1', {
+        score: 8,
+        feedback: 'Mới',
+        reason: 'Sửa nhận xét',
+      });
+
+      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'PENDING_REVIEW',
+            finalizedAt: null,
+            gradedAt: expect.any(Date),
+          }) as unknown,
+        }),
+      );
+      expect(mockPrisma.gradingAudit.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            previousScore: 8,
+            newScore: 8,
+            previousFeedback: 'Cũ',
+            newFeedback: 'Mới',
+            reason: 'Sửa nhận xét',
+          }) as unknown,
+        }),
+      );
+    });
+
+    it('reopens a finalized attempt when both score and feedback change', async () => {
+      setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Cũ' });
+
+      await service.gradeAnswer('teacher-1', 'answer-1', {
+        score: 9,
+        feedback: 'Mới',
+        reason: 'Chấm lại toàn bộ',
+      });
+
+      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'PENDING_REVIEW',
+            finalizedAt: null,
+          }) as unknown,
+        }),
+      );
+      expect(mockPrisma.gradingAudit.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            previousScore: 8,
+            newScore: 9,
+            previousFeedback: 'Cũ',
+            newFeedback: 'Mới',
+            reason: 'Chấm lại toàn bộ',
+          }) as unknown,
+        }),
+      );
+    });
   });
 
   describe('finalizeAttempt', () => {

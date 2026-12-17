@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { SubmissionsPage } from './SubmissionsPage';
@@ -197,6 +197,70 @@ describe('Grading and results UI (Stage S09)', () => {
     expect(screen.getByText('Đáp án tự luận của học sinh')).toBeTruthy();
     expect(screen.getByLabelText('Điểm')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Chấm câu này/ })).toBeTruthy();
+  });
+
+  it('requires a reason and sends it when feedback changes on a graded answer', async () => {
+    const gradedDetail: SubmissionDetail = {
+      ...mockSubmissionDetail,
+      status: 'FINALIZED',
+      score: 8,
+      answers: [
+        {
+          answerId: 'answer-1',
+          snapshotId: 'snap-1',
+          questionOrder: 1,
+          questionType: 'ESSAY',
+          prompt: 'Trình bày cách giải phương trình.',
+          points: 10,
+          options: [],
+          textAnswer: 'Đáp án tự luận của học sinh',
+          isAutoGraded: false,
+          score: 8,
+          feedback: 'Cũ',
+        },
+      ],
+    };
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url: string) => {
+      if (url === '/tests/test-1') return { data: mockTest };
+      if (url === '/tests/test-1/submissions/att-1') return { data: gradedDetail };
+      return { data: null };
+    });
+    const patchSpy = vi
+      .spyOn(apiClient, 'patch')
+      .mockResolvedValue({ data: { success: true, score: 8 } } as never);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/tests/test-1/submissions/att-1']}>
+          <Routes>
+            <Route path="/tests/:id/submissions/:attemptId" element={<SubmissionGradingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByLabelText('Điểm')).toBeTruthy();
+    expect(screen.getByLabelText(/Lý do chỉnh điểm/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: 'Mới' } });
+    fireEvent.click(screen.getByRole('button', { name: /Cập nhật điểm/ }));
+    expect(await screen.findByText(/Vui lòng nhập lý do/)).toBeTruthy();
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Lý do chỉnh điểm/), {
+      target: { value: 'Sửa nhận xét' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Cập nhật điểm/ }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(
+        '/answers/answer-1/grade',
+        expect.objectContaining({
+          score: 8,
+          feedback: 'Mới',
+          reason: 'Sửa nhận xét',
+        }) as unknown,
+      ),
+    );
   });
 
   it('shows released score and correct answers to the student', async () => {

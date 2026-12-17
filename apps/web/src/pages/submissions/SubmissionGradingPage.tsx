@@ -225,11 +225,21 @@ function AnswerCard({
       return;
     }
 
+    const nextFeedback = feedback.trim() || undefined;
+    const hasPriorGrade = answer.score != null;
+    const scoreChanged =
+      hasPriorGrade && Math.abs((answer.score ?? 0) - numericScore) > Number.EPSILON;
+    const feedbackChanged = hasPriorGrade && (answer.feedback ?? '') !== (nextFeedback ?? '');
+
     const dto: GradeAnswerDto = {
       score: numericScore,
-      feedback: feedback.trim() || undefined,
+      feedback: nextFeedback,
     };
-    if (answer.score != null && reason.trim()) {
+    if (scoreChanged || feedbackChanged) {
+      if (!reason.trim()) {
+        setError('Vui lòng nhập lý do khi thay đổi điểm hoặc nhận xét đã chấm.');
+        return;
+      }
       dto.reason = reason.trim();
     }
 
@@ -412,7 +422,7 @@ function AnswerCard({
               htmlFor={`reason-${answer.answerId}`}
               className="block text-xs font-semibold text-slate-600 mb-1"
             >
-              Lý do chỉnh điểm (bắt buộc khi thay đổi điểm)
+              Lý do chỉnh điểm / nhận xét (bắt buộc khi có thay đổi)
             </label>
             <input
               id={`reason-${answer.answerId}`}

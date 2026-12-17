@@ -94,7 +94,7 @@ export interface SubmissionDetail {
 export interface GradeAnswerDto {
   score: number;
   feedback?: string;
-  /** Bắt buộc điền khi override điểm tự động */
+  /** Bắt buộc khi chỉnh sửa điểm hoặc nhận xét đã chấm (kể cả override điểm tự động) */
   reason?: string;
 }
 

@@ -269,6 +269,31 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     expect(result.status).toBe('RELEASED');
   });
 
+  it('leaves a finalized attempt and its timestamps untouched on a no-op grade', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
+    const answer = await prisma.answer.findFirstOrThrow({ where: { attemptId: submission.id } });
+
+    await grading.gradeAnswer(teacherId, answer.id, { score: 8, feedback: 'Dat' });
+    await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+
+    const before = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    const auditsBefore = await prisma.gradingAudit.count({ where: { answerId: answer.id } });
+
+    const result = await grading.gradeAnswer(teacherId, answer.id, { score: 8, feedback: 'Dat' });
+    expect(result).toEqual({ success: true, score: 8 });
+
+    const after = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    expect(after.status).toBe('FINALIZED');
+    expect(after.score).toBe(before.score);
+    expect(after.finalizedAt).toEqual(before.finalizedAt);
+    expect(after.gradedAt).toEqual(before.gradedAt);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(await prisma.gradingAudit.count({ where: { answerId: answer.id } })).toBe(auditsBefore);
+    const storedAnswer = await prisma.answer.findUniqueOrThrow({ where: { id: answer.id } });
+    expect(storedAnswer.feedback).toBe('Dat');
+  });
+
   it('releases every attempt only after all attempts are finalized in AFTER_ALL_GRADED mode', async () => {
     const fixture = await createPublishedTest({
       releaseMode: 'AFTER_ALL_GRADED',
