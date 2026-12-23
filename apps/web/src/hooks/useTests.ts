@@ -3,6 +3,7 @@ import { apiClient } from '../lib/api-client';
 import type {
   AddQuestionsBatchDto,
   AddQuestionToTestDto,
+  AttemptSubmissionSummary,
   CreateTestDto,
   PaginatedResult,
   PublishTestDto,
@@ -218,5 +219,21 @@ export function useCloseTest() {
         queryKey: [...TESTS_QUERY_KEY, 'detail', testId],
       });
     },
+  });
+}
+
+/**
+ * Danh sách bài nộp của một đề thi (chỉ dành cho chủ sở hữu đề).
+ * Điểm số chỉ được API trả về khi bài làm đã RELEASED.
+ */
+export function useTestSubmissions(testId?: string) {
+  return useQuery<AttemptSubmissionSummary[]>({
+    queryKey: [...TESTS_QUERY_KEY, 'submissions', testId],
+    queryFn: async () => {
+      const response = await apiClient.get<AttemptSubmissionSummary[]>(`/tests/${testId}/attempts`);
+      return response.data;
+    },
+    enabled: Boolean(testId),
+    staleTime: 30 * 1000,
   });
 }
