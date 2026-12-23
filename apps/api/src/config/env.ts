@@ -55,6 +55,61 @@ export const EnvSchema = z
 
 export type Env = z.infer<typeof EnvSchema>;
 
+function isProductionCallback(value: string): boolean {
+  if (!/^https:\/\//i.test(value) || /[\s\\]/.test(value)) return false;
+
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.replace(/\.$/, '');
+    return (
+      !url.username &&
+      !url.password &&
+      !value.includes('#') &&
+      hostname !== 'localhost' &&
+      !hostname.endsWith('.localhost') &&
+      hostname !== '0.0.0.0' &&
+      !hostname.startsWith('127.') &&
+      hostname !== '[::]' &&
+      hostname !== '[::1]' &&
+      !hostname.startsWith('[::ffff:7f')
+    );
+  } catch {
+    return false;
+  }
+}
+
+const productionGoogleSchema = z.object({
+  GOOGLE_CLIENT_ID: z
+    .string({ required_error: 'is required in production' })
+    .regex(
+      /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i,
+      'must be a Google OAuth web client ID',
+    ),
+  GOOGLE_CLIENT_SECRET: z
+    .string({ required_error: 'is required in production' })
+    .refine(
+      (secret) =>
+        /^[a-z0-9_-]{16,}$/i.test(secret) &&
+        !isPlaceholderSecret(secret) &&
+        !/^(?:gocspx[_-])?(?:placeholder|example|dummy|fake|your[_-]|replace[_-])/i.test(secret),
+      'must be a non-placeholder Google OAuth client secret',
+    ),
+  GOOGLE_CALLBACK_URL: z
+    .string({ required_error: 'is required in production' })
+    .refine(
+      isProductionCallback,
+      'must be an absolute HTTPS URL without credentials, fragments or a loopback host',
+    ),
+});
+
+export function parseProductionGoogleEnv(input: unknown): z.infer<typeof productionGoogleSchema> {
+  const parsed = productionGoogleSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(`Invalid environment configuration: ${formatEnvIssues(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
 /** Format issues as `NAME: reason` only — never include the received value of a secret. */
 export function formatEnvIssues(error: z.ZodError): string {
   return error.issues
@@ -77,5 +132,6 @@ export function loadEnv(): Env {
   if (!parsed.success) {
     throw new Error(`Invalid environment configuration: ${formatEnvIssues(parsed.error)}`);
   }
+  if (parsed.data.NODE_ENV === 'production') parseProductionGoogleEnv(process.env);
   return parsed.data;
 }

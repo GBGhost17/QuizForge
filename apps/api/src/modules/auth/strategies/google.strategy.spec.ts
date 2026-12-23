@@ -86,4 +86,49 @@ describe('GoogleStrategy', () => {
       false,
     );
   });
+
+  it('uses the configured Google OAuth options in production', () => {
+    const config = {
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: '123456789012-abc123.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'GOCSPX-aB2cD3eF4gH5iJ6kL7mN',
+      GOOGLE_CALLBACK_URL: 'https://api.quizforge.example/api/v1/auth/google/callback',
+    };
+    const productionConfigService = {
+      get: jest.fn((key: keyof typeof config) => config[key]),
+    };
+
+    expect(
+      () =>
+        new GoogleStrategy(
+          productionConfigService as unknown as ConfigService,
+          mockAuthService as unknown as AuthService,
+        ),
+    ).not.toThrow();
+    expect(productionConfigService.get).toHaveBeenCalledWith('GOOGLE_CLIENT_ID');
+    expect(productionConfigService.get).toHaveBeenCalledWith('GOOGLE_CLIENT_SECRET');
+    expect(productionConfigService.get).toHaveBeenCalledWith('GOOGLE_CALLBACK_URL');
+  });
+
+  it('rejects invalid Google OAuth options in production before strategy creation', () => {
+    const productionConfigService = {
+      get: jest.fn((key: string) =>
+        key === 'NODE_ENV'
+          ? 'production'
+          : key === 'GOOGLE_CLIENT_ID'
+            ? 'invalid-client-id'
+            : key === 'GOOGLE_CLIENT_SECRET'
+              ? 'GOCSPX-aB2cD3eF4gH5iJ6kL7mN'
+              : 'https://api.quizforge.example/api/v1/auth/google/callback',
+      ),
+    };
+
+    expect(
+      () =>
+        new GoogleStrategy(
+          productionConfigService as unknown as ConfigService,
+          mockAuthService as unknown as AuthService,
+        ),
+    ).toThrow('GOOGLE_CLIENT_ID: must be a Google OAuth web client ID');
+  });
 });
