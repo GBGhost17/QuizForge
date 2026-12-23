@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import axios from 'axios';
-import { apiClient } from './api-client';
+import type { AuthResponse } from '@quizforge/shared-types';
+import { apiClient, refreshSessionRequest } from './api-client';
 import { useAuthStore } from '../stores/auth.store';
 
 vi.mock('axios', async (importOriginal) => {
@@ -124,5 +125,42 @@ describe('API Client Interceptors', () => {
       );
       expect(useAuthStore.getState().accessToken).toBe('new-rotated-access-token');
     }
+  });
+
+  it('deduplicates concurrent session refresh requests', async () => {
+    const mockedPost = vi.mocked(axios.post);
+    let resolveRefresh: ((response: { data: AuthResponse }) => void) | undefined;
+    const refreshResponse = {
+      data: {
+        accessToken: 'shared-access-token',
+        refreshToken: 'rotated-refresh-token',
+        user: {
+          id: 'u1',
+          email: 'test@quizforge.local',
+          name: 'Test',
+          role: 'USER',
+          isEmailVerified: true,
+          createdAt: '2026-12-24T00:00:00.000Z',
+        },
+      },
+    } satisfies { data: AuthResponse };
+
+    mockedPost.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+
+    const firstRequest = refreshSessionRequest();
+    const secondRequest = refreshSessionRequest();
+
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(firstRequest).toBe(secondRequest);
+
+    resolveRefresh?.(refreshResponse);
+
+    await expect(firstRequest).resolves.toEqual(refreshResponse.data);
+    await expect(secondRequest).resolves.toEqual(refreshResponse.data);
   });
 });
