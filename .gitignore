@@ -13,6 +13,7 @@ test-results/
 apps/api/src/generated/
 .agents/
 .agent/
+.vscode/
 
 # Documentation & agent logs
 docs/
