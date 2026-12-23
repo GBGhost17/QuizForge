@@ -9,11 +9,7 @@ let refreshSessionPromise: Promise<AuthResponse> | null = null;
 export const refreshSessionRequest = (): Promise<AuthResponse> => {
   if (!refreshSessionPromise) {
     refreshSessionPromise = axios
-      .post<AuthResponse>(
-        `${API_BASE_URL}/auth/refresh`,
-        {},
-        { withCredentials: true },
-      )
+      .post<AuthResponse>(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
       .then((response) => response.data)
       .finally(() => {
         refreshSessionPromise = null;
