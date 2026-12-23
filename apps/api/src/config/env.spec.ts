@@ -1,0 +1,143 @@
+import { loadEnv } from './env';
+import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
+
+describe('loadEnv() startup validation', () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalJwtSecret = process.env.JWT_SECRET;
+  const googleEnv = {
+    GOOGLE_CLIENT_ID: '123456789012-abc123.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'GOCSPX-aB2cD3eF4gH5iJ6kL7mN',
+    GOOGLE_CALLBACK_URL: 'https://api.quizforge.example/api/v1/auth/google/callback',
+  };
+  const googleKeys = Object.keys(googleEnv) as Array<keyof typeof googleEnv>;
+  const originalGoogleEnv = googleKeys.map((key) => process.env[key]);
+
+  beforeEach(() => {
+    jest.spyOn(process, 'loadEnvFile').mockImplementation(() => undefined);
+    googleKeys.forEach((key) => delete process.env[key]);
+  });
+
+  const setEnv = (nodeEnv?: string, jwtSecret?: string): void => {
+    if (nodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = nodeEnv;
+    }
+    if (jwtSecret === undefined) {
+      delete process.env.JWT_SECRET;
+    } else {
+      process.env.JWT_SECRET = jwtSecret;
+    }
+  };
+
+  afterEach(() => {
+    setEnv(originalNodeEnv, originalJwtSecret);
+    googleKeys.forEach((key, index) => {
+      const value = originalGoogleEnv[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+    jest.restoreAllMocks();
+  });
+
+  it('defaults NODE_ENV to development when it is not declared', () => {
+    setEnv(undefined, undefined);
+
+    expect(loadEnv().NODE_ENV).toBe('development');
+  });
+
+  it('allows development without JWT_SECRET', () => {
+    setEnv('development', undefined);
+
+    expect(loadEnv().NODE_ENV).toBe('development');
+  });
+
+  it('allows test without JWT_SECRET', () => {
+    setEnv('test', undefined);
+
+    expect(loadEnv().NODE_ENV).toBe('test');
+  });
+
+  it('rejects production without JWT_SECRET', () => {
+    setEnv('production', undefined);
+
+    expect(() => loadEnv()).toThrow(
+      'Invalid environment configuration: JWT_SECRET: is required when NODE_ENV is production',
+    );
+  });
+
+  it('rejects a short production JWT_SECRET without echoing its value', () => {
+    const shortSecret = 'short';
+    setEnv('production', shortSecret);
+
+    let message = '';
+    try {
+      loadEnv();
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toContain('JWT_SECRET: must contain at least 32 characters in production');
+    expect(message).not.toContain(shortSecret);
+  });
+
+  it('rejects a placeholder production JWT_SECRET', () => {
+    setEnv('production', 'placeholder-value-placeholder-value-placeholder-value');
+
+    expect(() => loadEnv()).toThrow(/JWT_SECRET: must not be a placeholder or development secret/);
+  });
+
+  it('rejects the development JWT_SECRET in production', () => {
+    setEnv('production', DEV_JWT_SECRET);
+
+    expect(() => loadEnv()).toThrow(/JWT_SECRET: must not be a placeholder or development secret/);
+  });
+
+  it('accepts valid production JWT and Google OAuth configuration', () => {
+    setEnv('production', 'a'.repeat(48));
+    Object.assign(process.env, googleEnv);
+
+    expect(loadEnv().NODE_ENV).toBe('production');
+  });
+
+  it.each(googleKeys)('rejects production without %s', (key) => {
+    setEnv('production', 'a'.repeat(48));
+    Object.assign(process.env, googleEnv);
+    delete process.env[key];
+
+    expect(() => loadEnv()).toThrow(`${key}: is required in production`);
+  });
+
+  it.each([
+    ['GOOGLE_CLIENT_ID', '   '],
+    ['GOOGLE_CLIENT_ID', 'placeholder_google_client_id'],
+    ['GOOGLE_CLIENT_ID', 'abc.apps.googleusercontent.com'],
+    ['GOOGLE_CLIENT_SECRET', '   '],
+    ['GOOGLE_CLIENT_SECRET', 'GOCSPX-fake_secret_used_as_fixture'],
+    ['GOOGLE_CLIENT_SECRET', 'invalid.secret.value'],
+    ['GOOGLE_CALLBACK_URL', '/api/v1/auth/google/callback'],
+    ['GOOGLE_CALLBACK_URL', 'http://api.quizforge.example/callback'],
+    ['GOOGLE_CALLBACK_URL', 'https://localhost./callback'],
+    ['GOOGLE_CALLBACK_URL', 'https://127.1/callback'],
+    ['GOOGLE_CALLBACK_URL', 'https://[::1]/callback'],
+    ['GOOGLE_CALLBACK_URL', 'https://user:sensitive@api.quizforge.example/callback'],
+  ])('rejects invalid %s without echoing its value', (key, value) => {
+    setEnv('production', 'a'.repeat(48));
+    Object.assign(process.env, googleEnv, { [key]: value });
+
+    expect(() => loadEnv()).toThrow(`Invalid environment configuration: ${key}:`);
+    try {
+      loadEnv();
+    } catch (error) {
+      expect((error as Error).message).not.toContain(value);
+    }
+  });
+
+  it('rejects an unknown NODE_ENV with only the variable name and reason', () => {
+    setEnv('staging', 'a'.repeat(48));
+
+    expect(() => loadEnv()).toThrow(
+      'Invalid environment configuration: NODE_ENV: must be development, test or production',
+    );
+  });
+});

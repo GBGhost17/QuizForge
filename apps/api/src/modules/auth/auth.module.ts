@@ -1,9 +1,8 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { PrismaModule } from '../../prisma/prisma.module';
-import { DEFAULT_JWT_ACCESS_EXPIRES_IN, DEFAULT_JWT_SECRET } from './auth.constants';
+import { AUTH_CONFIG, AuthConfig, AuthConfigModule } from './auth.config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { GoogleAuthGuard, JwtAuthGuard, RolesGuard } from './guards';
@@ -13,19 +12,18 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 @Module({
   imports: [
     PrismaModule,
+    AuthConfigModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET', DEFAULT_JWT_SECRET),
+      imports: [AuthConfigModule],
+      inject: [AUTH_CONFIG],
+      useFactory: (authConfig: AuthConfig) => ({
+        secret: authConfig.jwtSecret,
         signOptions: {
-          expiresIn: configService.get<string>(
-            'JWT_ACCESS_EXPIRES_IN',
-            DEFAULT_JWT_ACCESS_EXPIRES_IN,
-          ) as `${number}s` | `${number}m` | `${number}h` | `${number}d`,
+          expiresIn: authConfig.accessExpiresIn as
+            `${number}s` | `${number}m` | `${number}h` | `${number}d`,
         },
       }),
-      inject: [ConfigService],
     }),
   ],
   controllers: [AuthController],

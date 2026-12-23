@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AUTH_CONFIG, type AuthConfig } from './auth.config';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -45,9 +45,7 @@ describe('AuthService', () => {
     signAsync: jest.Mock;
   };
 
-  let mockConfigService: {
-    get: jest.Mock;
-  };
+  let mockAuthConfig: AuthConfig;
 
   beforeEach(async () => {
     mockPrismaService = {
@@ -74,13 +72,10 @@ describe('AuthService', () => {
       signAsync: jest.fn().mockResolvedValue('signed-jwt-access-token'),
     };
 
-    mockConfigService = {
-      get: jest.fn((key: string, defaultValue?: string) => {
-        if (key === 'JWT_SECRET') return 'test-secret';
-        if (key === 'JWT_ACCESS_EXPIRES_IN') return '15m';
-        if (key === 'JWT_REFRESH_EXPIRES_IN') return '7d';
-        return defaultValue;
-      }),
+    mockAuthConfig = {
+      jwtSecret: 'test-secret',
+      accessExpiresIn: '15m',
+      refreshExpiresIn: '7d',
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -88,7 +83,7 @@ describe('AuthService', () => {
         AuthService,
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: JwtService, useValue: mockJwtService },
-        { provide: ConfigService, useValue: mockConfigService },
+        { provide: AUTH_CONFIG, useValue: mockAuthConfig },
       ],
     }).compile();
 
@@ -122,6 +117,25 @@ describe('AuthService', () => {
       const hash2 = service.hashToken(token);
       expect(hash1).toBe(hash2);
       expect(hash1).toHaveLength(64);
+    });
+  });
+
+  describe('JWT signing configuration', () => {
+    it('signs access tokens with the shared AUTH_CONFIG secret and expiry', async () => {
+      mockPrismaService.user.findUnique.mockResolvedValue(null);
+      mockPrismaService.user.create.mockResolvedValue(mockUser);
+      mockPrismaService.refreshToken.create.mockResolvedValue({ id: 'rt-1' });
+
+      await service.register({
+        email: 'test@quizforge.local',
+        password: 'Password123',
+        name: 'Người Dùng Test',
+      });
+
+      expect(mockJwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ sub: mockUser.id }),
+        expect.objectContaining({ secret: 'test-secret', expiresIn: '15m' }),
+      );
     });
   });
 
