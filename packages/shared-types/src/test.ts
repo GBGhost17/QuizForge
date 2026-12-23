@@ -1,4 +1,5 @@
 import type { QuestionOption, QuestionRubric, QuestionType } from './question-bank';
+import type { MultipleChoiceScoring } from './grading';
 
 export type TestMode = 'ASSIGNMENT' | 'PRACTICE' | 'LIVE';
 
@@ -46,6 +47,7 @@ export interface TestVersion {
   shuffleQuestions: boolean;
   shuffleOptions: boolean;
   releaseMode: ResultReleaseMode;
+  multipleChoiceScoring: MultipleChoiceScoring;
   passScore?: number | null;
   totalPoints: number;
   isPublished: boolean;
@@ -87,6 +89,7 @@ export interface CreateTestDto {
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
   releaseMode?: ResultReleaseMode;
+  multipleChoiceScoring?: MultipleChoiceScoring;
   passScore?: number | null;
 }
 
@@ -101,6 +104,7 @@ export interface UpdateTestDto {
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
   releaseMode?: ResultReleaseMode;
+  multipleChoiceScoring?: MultipleChoiceScoring;
   passScore?: number | null;
 }
 
@@ -130,6 +134,7 @@ export interface PublishTestDto {
   startsAt?: string | null;
   endsAt?: string | null;
   joinCode?: string;
+  multipleChoiceScoring?: MultipleChoiceScoring;
 }
 
 export interface TestQueryDto {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MultipleChoiceScoringSchema } from './grading';
 
 export const TestModeSchema = z.enum(['ASSIGNMENT', 'PRACTICE', 'LIVE']);
 
@@ -33,6 +34,7 @@ export const CreateTestSchema = z.object({
   shuffleQuestions: z.boolean().default(true),
   shuffleOptions: z.boolean().default(true),
   releaseMode: ResultReleaseModeSchema.default('ON_FINALIZATION'),
+  multipleChoiceScoring: MultipleChoiceScoringSchema.default('EXACT_MATCH'),
   passScore: z.number().min(0, 'Điểm đạt không được nhỏ hơn 0').nullable().optional(),
 });
 
@@ -97,6 +99,7 @@ export const PublishTestSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z0-9]{6}$/, 'Mã tham gia phải gồm đúng 6 ký tự chữ in hoa hoặc chữ số')
     .optional(),
+  multipleChoiceScoring: MultipleChoiceScoringSchema.optional(),
 });
 
 export const TestQuerySchema = z.object({

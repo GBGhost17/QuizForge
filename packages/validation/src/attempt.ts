@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+export const AttemptStatusSchema = z.enum([
+  'IN_PROGRESS',
+  'SUBMITTED',
+  'AUTO_GRADED',
+  'PENDING_REVIEW',
+  'FINALIZED',
+  'RELEASED',
+]);
+
 export const JoinCodeSchema = z
   .string()
   .trim()
@@ -19,6 +28,7 @@ export const SaveAnswersBatchSchema = z.object({
     .max(200, 'Số lượng câu trả lời lưu trong một lần không được vượt quá 200'),
 });
 
+export type AttemptStatusInput = z.infer<typeof AttemptStatusSchema>;
 export type JoinCodeInput = z.infer<typeof JoinCodeSchema>;
 export type SaveAnswerItemInput = z.infer<typeof SaveAnswerItemSchema>;
 export type SaveAnswersBatchInput = z.infer<typeof SaveAnswersBatchSchema>;

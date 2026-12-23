@@ -2,10 +2,11 @@ import { Module } from '@nestjs/common';
 import { AttemptsController } from './attempts.controller';
 import { SessionsJoinController } from './sessions-join.controller';
 import { AttemptsService } from './attempts.service';
+import { GradingModule } from '../grading/grading.module';
 import { PrismaModule } from '../../prisma/prisma.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, GradingModule],
   controllers: [AttemptsController, SessionsJoinController],
   providers: [AttemptsService],
   exports: [AttemptsService],

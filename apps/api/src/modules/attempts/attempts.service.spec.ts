@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AttemptsService } from './attempts.service';
+import { GradingService } from '../grading/grading.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
 describe('AttemptsService', () => {
@@ -75,7 +76,20 @@ describe('AttemptsService', () => {
     jest.clearAllMocks();
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AttemptsService, { provide: PrismaService, useValue: mockPrisma }],
+      providers: [
+        AttemptsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        {
+          provide: GradingService,
+          useValue: {
+            gradeSubmittedAttempt: jest.fn().mockResolvedValue({
+              status: 'FINALIZED',
+              score: 0,
+              needsManualReview: false,
+            }),
+          },
+        },
+      ],
     }).compile();
 
     service = module.get<AttemptsService>(AttemptsService);
@@ -272,7 +286,7 @@ describe('AttemptsService', () => {
       });
 
       const res = await service.submitAttempt('user-1', 'att-1');
-      expect(res.status).toBe('SUBMITTED');
+      expect(res.status).toBe('FINALIZED');
       expect(mockPrisma.attempt.update).toHaveBeenCalled();
     });
 

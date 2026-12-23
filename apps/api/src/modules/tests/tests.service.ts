@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GradingService } from '../grading/grading.service';
 import {
   AddQuestionsBatchDto,
   AddQuestionToTestDto,
@@ -20,12 +21,16 @@ import type {
   Test,
   TestQuestionSnapshot,
   TestSession,
+  TestVersion,
 } from '@quizforge/shared-types';
 import type { Prisma } from '@prisma/client';
 
 @Injectable()
 export class TestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gradingService: GradingService,
+  ) {}
 
   /**
    * Sinh mã phòng thi ngẫu nhiên gồm 6 ký tự chữ in hoa và chữ số (bỏ 0, O, 1, I để tránh nhầm lẫn).
@@ -56,6 +61,20 @@ export class TestsService {
   }
 
   /**
+   * Điểm đạt chỉ có ý nghĩa khi không vượt quá tổng điểm thực tế của đề thi.
+   * Tổng điểm chỉ được xác định chắc chắn tại thời điểm publish (sau khi đã có snapshot),
+   * nên kiểm tra được thực hiện ở đây thay vì lúc tạo/update đề nháp.
+   */
+  private assertPassScoreWithinTotal(
+    passScore: number | null | undefined,
+    totalPoints: number,
+  ): void {
+    if (passScore != null && passScore > totalPoints) {
+      throw new BadRequestException('Điểm đạt không được vượt quá tổng điểm của bài thi');
+    }
+  }
+
+  /**
    * Tạo đề thi mới ở trạng thái DRAFT kèm TestVersion đầu tiên (versionNumber = 1).
    */
   async create(userId: string, dto: CreateTestDto): Promise<Test> {
@@ -82,6 +101,7 @@ export class TestsService {
             shuffleQuestions: dto.shuffleQuestions ?? true,
             shuffleOptions: dto.shuffleOptions ?? true,
             releaseMode: dto.releaseMode || 'ON_FINALIZATION',
+            multipleChoiceScoring: dto.multipleChoiceScoring ?? 'EXACT_MATCH',
             passScore: dto.passScore ?? null,
             totalPoints: 0,
             isPublished: false,
@@ -294,6 +314,9 @@ export class TestsService {
           ...(dto.shuffleQuestions !== undefined ? { shuffleQuestions: dto.shuffleQuestions } : {}),
           ...(dto.shuffleOptions !== undefined ? { shuffleOptions: dto.shuffleOptions } : {}),
           ...(dto.releaseMode ? { releaseMode: dto.releaseMode } : {}),
+          ...(dto.multipleChoiceScoring
+            ? { multipleChoiceScoring: dto.multipleChoiceScoring }
+            : {}),
           ...(dto.passScore !== undefined ? { passScore: dto.passScore } : {}),
         },
       }),
@@ -736,6 +759,7 @@ export class TestsService {
 
     const joinCode = await this.generateUniqueJoinCode();
     const totalPoints = latestVersion.questionSnapshots.reduce((acc, s) => acc + s.points, 0);
+    this.assertPassScoreWithinTotal(dto?.passScore ?? latestVersion.passScore, totalPoints);
 
     const startsAt = dto?.startsAt ? new Date(dto.startsAt) : new Date();
     const endsAt = dto?.endsAt ? new Date(dto.endsAt) : null;
@@ -757,6 +781,9 @@ export class TestsService {
             : {}),
           ...(dto?.shuffleOptions !== undefined ? { shuffleOptions: dto.shuffleOptions } : {}),
           ...(dto?.releaseMode ? { releaseMode: dto.releaseMode } : {}),
+          ...(dto?.multipleChoiceScoring
+            ? { multipleChoiceScoring: dto.multipleChoiceScoring }
+            : {}),
           ...(dto?.passScore !== undefined ? { passScore: dto.passScore } : {}),
         },
       }),
@@ -819,23 +846,50 @@ export class TestsService {
     }
 
     const versionIds = test.versions.map((v) => v.id);
+    const now = new Date();
 
-    await this.prisma.$transaction([
-      this.prisma.test.update({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.test.update({
         where: { id: testId },
         data: { status: 'CLOSED' },
-      }),
-      this.prisma.testSession.updateMany({
+      });
+
+      await tx.testSession.updateMany({
         where: {
           versionId: { in: versionIds },
           status: 'ACTIVE',
         },
         data: {
           status: 'ENDED',
-          endsAt: new Date(),
+          endsAt: now,
         },
-      }),
-    ]);
+      });
+
+      const inProgressAttempts = await tx.attempt.findMany({
+        where: {
+          versionId: { in: versionIds },
+          status: 'IN_PROGRESS',
+        },
+        select: { id: true },
+      });
+
+      if (inProgressAttempts.length > 0) {
+        await tx.attempt.updateMany({
+          where: {
+            id: { in: inProgressAttempts.map((attempt) => attempt.id) },
+            status: 'IN_PROGRESS',
+          },
+          data: {
+            status: 'SUBMITTED',
+            submittedAt: now,
+          },
+        });
+
+        for (const attempt of inProgressAttempts) {
+          await this.gradingService.gradeSubmittedAttempt(tx, attempt.id);
+        }
+      }
+    });
 
     return this.findOne(userId, testId);
   }
@@ -882,6 +936,8 @@ export class TestsService {
               ? R
               : never
             : never,
+          multipleChoiceScoring: (v.multipleChoiceScoring ??
+            'EXACT_MATCH') as TestVersion['multipleChoiceScoring'],
           passScore: (v.passScore as number | null) ?? undefined,
           totalPoints: v.totalPoints as number,
           isPublished: Boolean(v.isPublished),

@@ -52,6 +52,11 @@ enum ResultReleaseMode {
   MANUAL
 }
 
+enum MultipleChoiceScoring {
+  EXACT_MATCH
+  PARTIAL_CREDIT
+}
+
 enum SessionStatus {
   UPCOMING
   ACTIVE
@@ -211,23 +216,24 @@ model Test {
 }
 
 model TestVersion {
-  id               String            @id @default(uuid())
-  testId           String
-  test             Test              @relation(fields: [testId], references: [id], onDelete: Cascade)
-  versionNumber    Int               @default(1)
-  title            String
-  description      String?           @db.Text
-  instructions     String?           @db.Text
-  timeLimitMinutes Int?
-  maxAttempts      Int               @default(1)
-  shuffleQuestions Boolean           @default(true)
-  shuffleOptions   Boolean           @default(true)
-  releaseMode      ResultReleaseMode @default(ON_FINALIZATION)
-  passScore        Float?
-  totalPoints      Float             @default(0.0)
-  isPublished      Boolean           @default(false)
-  publishedAt      DateTime?
-  createdAt        DateTime          @default(now())
+  id                    String                @id @default(uuid())
+  testId                String
+  test                  Test                  @relation(fields: [testId], references: [id], onDelete: Cascade)
+  versionNumber         Int                   @default(1)
+  title                 String
+  description           String?               @db.Text
+  instructions          String?               @db.Text
+  timeLimitMinutes      Int?
+  maxAttempts           Int                   @default(1)
+  shuffleQuestions      Boolean               @default(true)
+  shuffleOptions        Boolean               @default(true)
+  releaseMode           ResultReleaseMode     @default(ON_FINALIZATION)
+  multipleChoiceScoring MultipleChoiceScoring @default(EXACT_MATCH)
+  passScore             Float?
+  totalPoints           Float                 @default(0.0)
+  isPublished           Boolean               @default(false)
+  publishedAt           DateTime?
+  createdAt             DateTime              @default(now())
 
   questionSnapshots TestQuestionSnapshot[]
   sessions          TestSession[]
@@ -298,6 +304,9 @@ model Attempt {
   totalPoints   Float         @default(0.0)
   startedAt     DateTime      @default(now())
   submittedAt   DateTime?
+  gradedAt      DateTime?
+  finalizedAt   DateTime?
+  releasedAt    DateTime?
   expiresAt     DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -308,6 +317,7 @@ model Attempt {
   @@unique([versionId, userId, attemptNumber])
   @@index([userId])
   @@index([versionId])
+  @@index([versionId, status])
   @@index([sessionId])
   @@map("attempts")
 }
@@ -395,18 +405,18 @@ model GradingAudit {
 // ---------------------------------------------------------
 
 model ImportJob {
-  id         String       @id @default(uuid())
+  id         String        @id @default(uuid())
   userId     String
-  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   bankId     String?
   bank       QuestionBank? @relation(fields: [bankId], references: [id], onDelete: SetNull)
   fileName   String
-  status     ImportStatus @default(PENDING)
-  rawContent String?      @db.Text
+  status     ImportStatus  @default(PENDING)
+  rawContent String?       @db.Text
   summary    Json?
   errors     Json?
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
 
   @@index([userId])
   @@index([bankId])

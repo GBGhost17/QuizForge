@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GradingService } from '../grading/grading.service';
 import { Prisma } from '@prisma/client';
 import type {
   AttemptDetail,
@@ -20,7 +21,10 @@ import type {
 
 @Injectable()
 export class AttemptsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gradingService: GradingService,
+  ) {}
 
   /**
    * Xem trước thông tin phòng thi trước khi thí sinh bắt đầu làm bài
@@ -158,9 +162,15 @@ export class AttemptsService {
       const now = new Date();
       // Nếu có timeLimit và đã quá hạn (cộng 30s grace period) -> tự động submit
       if (activeAttempt.expiresAt && now.getTime() > activeAttempt.expiresAt.getTime() + 30000) {
-        await this.prisma.attempt.update({
-          where: { id: activeAttempt.id },
-          data: { status: 'SUBMITTED', submittedAt: activeAttempt.expiresAt },
+        await this.prisma.$transaction(async (tx) => {
+          const updated = await tx.attempt.updateMany({
+            where: { id: activeAttempt.id, status: 'IN_PROGRESS' },
+            data: { status: 'SUBMITTED', submittedAt: activeAttempt.expiresAt },
+          });
+
+          if (updated.count > 0) {
+            await this.gradingService.gradeSubmittedAttempt(tx, activeAttempt.id);
+          }
         });
       } else {
         return this.getAttemptDetail(userId, activeAttempt.id);
@@ -463,19 +473,24 @@ export class AttemptsService {
         throw new BadRequestException('Bài làm đã được nộp trước đó hoặc không ở trạng thái mở');
       }
 
+      const submittedAt = new Date();
       const submitted = await tx.attempt.update({
         where: { id: attemptId },
         data: {
           status: 'SUBMITTED',
-          submittedAt: new Date(),
+          submittedAt,
         },
       });
 
+      const grading = await this.gradingService.gradeSubmittedAttempt(tx, attemptId);
+
       return {
         id: submitted.id,
-        status: submitted.status,
-        submittedAt: (submitted.submittedAt ?? new Date()).toISOString(),
-        message: 'Nộp bài thi thành công',
+        status: grading.status,
+        submittedAt: submittedAt.toISOString(),
+        message: grading.needsManualReview
+          ? 'Nộp bài thi thành công. Bài làm đang chờ giáo viên chấm phần tự luận.'
+          : 'Nộp bài thi thành công',
       };
     });
   }
@@ -498,18 +513,25 @@ export class AttemptsService {
       orderBy: { startedAt: 'desc' },
     });
 
-    return attempts.map((a) => ({
-      id: a.id,
-      versionId: a.versionId,
-      sessionId: a.sessionId,
-      testTitle: a.version.title || a.version.test.title,
-      attemptNumber: a.attemptNumber,
-      status: a.status,
-      startedAt: a.startedAt.toISOString(),
-      submittedAt: a.submittedAt?.toISOString() ?? null,
-      score: a.status === 'RELEASED' ? a.score : null,
-      totalPoints: a.totalPoints,
-    }));
+    return attempts.map((a) => {
+      const resultAvailable = a.status === 'RELEASED';
+      return {
+        id: a.id,
+        versionId: a.versionId,
+        sessionId: a.sessionId,
+        testTitle: a.version.title || a.version.test.title,
+        attemptNumber: a.attemptNumber,
+        status: a.status,
+        startedAt: a.startedAt.toISOString(),
+        submittedAt: a.submittedAt?.toISOString() ?? null,
+        gradedAt: a.gradedAt?.toISOString() ?? null,
+        finalizedAt: a.finalizedAt?.toISOString() ?? null,
+        releasedAt: a.releasedAt?.toISOString() ?? null,
+        score: resultAvailable ? a.score : null,
+        totalPoints: a.totalPoints,
+        resultAvailable,
+      };
+    });
   }
 
   /**

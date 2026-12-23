@@ -1,0 +1,369 @@
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Prisma, type ResultReleaseMode } from '@prisma/client';
+import { Test, TestingModule } from '@nestjs/testing';
+import { PrismaModule } from '../src/prisma/prisma.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { GradingModule } from '../src/modules/grading/grading.module';
+import { GradingService } from '../src/modules/grading/grading.service';
+import { AttemptsModule } from '../src/modules/attempts/attempts.module';
+import { AttemptsService } from '../src/modules/attempts/attempts.service';
+import { TestsModule } from '../src/modules/tests/tests.module';
+import { TestsService } from '../src/modules/tests/tests.service';
+
+/**
+ * End-to-end grade/release flows against a real PostgreSQL database (Stage S09).
+ * Covers submit -> auto-grade -> finalize -> release -> student result, manual
+ * grading with audit trail, all three release modes, and answer-key protection.
+ */
+describe('Grading & Result Release Integration Tests (Stage S09)', () => {
+  let prisma: PrismaService;
+  let grading: GradingService;
+  let attempts: AttemptsService;
+  let tests: TestsService;
+  let moduleRef: TestingModule;
+
+  const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const teacherEmail = `s09-teacher-${runId}@quizforge.local`;
+  const studentEmail = `s09-student-${runId}@quizforge.local`;
+  const otherEmail = `s09-other-student-${runId}@quizforge.local`;
+
+  let teacherId: string;
+  let studentId: string;
+  let otherId: string;
+
+  interface TestFixture {
+    testId: string;
+    joinCode: string;
+    snapshotId: string;
+    correctOptionId?: string;
+  }
+
+  beforeAll(async () => {
+    moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true }),
+        PrismaModule,
+        GradingModule,
+        AttemptsModule,
+        TestsModule,
+      ],
+    }).compile();
+
+    prisma = moduleRef.get<PrismaService>(PrismaService);
+    grading = moduleRef.get<GradingService>(GradingService);
+    attempts = moduleRef.get<AttemptsService>(AttemptsService);
+    tests = moduleRef.get<TestsService>(TestsService);
+
+    const teacher = await prisma.user.create({
+      data: { email: teacherEmail, name: 'S09 Teacher' },
+    });
+    const student = await prisma.user.create({
+      data: { email: studentEmail, name: 'S09 Student' },
+    });
+    const other = await prisma.user.create({
+      data: { email: otherEmail, name: 'S09 Other Student' },
+    });
+    teacherId = teacher.id;
+    studentId = student.id;
+    otherId = other.id;
+  });
+
+  afterAll(async () => {
+    if (teacherId && studentId && otherId) {
+      // Cascades remove banks, questions, tests, attempts, answers, grades and audits.
+      await prisma.user.deleteMany({ where: { id: { in: [teacherId, studentId, otherId] } } });
+    }
+    await prisma.$disconnect();
+    await moduleRef.close();
+  });
+
+  const createPublishedTest = async (options: {
+    releaseMode: ResultReleaseMode;
+    type?: 'SINGLE_CHOICE' | 'ESSAY';
+    points?: number;
+    passScore?: number;
+  }): Promise<TestFixture> => {
+    const type = options.type ?? 'SINGLE_CHOICE';
+    const bank = await prisma.questionBank.create({
+      data: { ownerId: teacherId, title: `S09 Bank ${runId}` },
+    });
+    const rubric =
+      type === 'ESSAY'
+        ? ({ criteria: [{ name: 'Noi dung', maxScore: 10 }] } as Prisma.InputJsonValue)
+        : undefined;
+    const question = await prisma.question.create({
+      data: {
+        bankId: bank.id,
+        type,
+        prompt: type === 'ESSAY' ? 'Phan tich bai' : '2 + 2 = ?',
+        rubric,
+        options: {
+          create:
+            type === 'SINGLE_CHOICE'
+              ? [
+                  { text: '3', isCorrect: false, order: 0 },
+                  { text: '4', isCorrect: true, order: 1 },
+                ]
+              : [],
+        },
+      },
+      include: { options: true },
+    });
+
+    const test = await tests.create(teacherId, {
+      title: `S09 Test ${runId}`,
+      releaseMode: options.releaseMode,
+      passScore: options.passScore,
+    });
+    await tests.addQuestion(teacherId, test.id, {
+      questionId: question.id,
+      points: options.points ?? 10,
+    });
+    await tests.publish(teacherId, test.id);
+
+    const version = await prisma.testVersion.findFirstOrThrow({
+      where: { testId: test.id },
+      orderBy: { versionNumber: 'desc' },
+    });
+    const session = await prisma.testSession.findFirstOrThrow({ where: { versionId: version.id } });
+    const snapshot = await prisma.testQuestionSnapshot.findFirstOrThrow({
+      where: { versionId: version.id },
+    });
+
+    if (!session.joinCode) {
+      throw new Error('Published session is missing a join code');
+    }
+
+    return {
+      testId: test.id,
+      joinCode: session.joinCode,
+      snapshotId: snapshot.id,
+      correctOptionId: question.options.find((option) => option.isCorrect)?.id,
+    };
+  };
+
+  const startAndSubmit = async (
+    userId: string,
+    joinCode: string,
+    correctOptionId?: string,
+    textAnswer?: string,
+  ): Promise<{ id: string; status: string }> => {
+    const detail = await attempts.startOrResumeAttempt(userId, joinCode);
+    const firstQuestion = detail.questions[0];
+    if (!firstQuestion) {
+      throw new Error('Attempt has no questions');
+    }
+    const snapshotId = firstQuestion.snapshotId;
+    await attempts.saveAnswers(userId, detail.id, {
+      answers: [
+        {
+          snapshotId,
+          selectedOptionIds: correctOptionId ? [correctOptionId] : undefined,
+          textAnswer,
+        },
+      ],
+    });
+    return attempts.submitAttempt(userId, detail.id);
+  };
+
+  it('auto-grades, finalizes and releases in ON_FINALIZATION mode without leaking the answer key early', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'ON_FINALIZATION',
+      points: 10,
+      passScore: 6,
+    });
+
+    const submission = await startAndSubmit(studentId, fixture.joinCode, fixture.correctOptionId);
+    expect(submission.status).toBe('RELEASED');
+
+    const stored = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    expect(stored.score).toBe(10);
+    expect(stored.gradedAt).toBeTruthy();
+    expect(stored.finalizedAt).toBeTruthy();
+    expect(stored.releasedAt).toBeTruthy();
+
+    const inProgressView = await attempts.getAttemptDetail(studentId, submission.id);
+    expect(JSON.stringify(inProgressView.questions)).not.toContain('isCorrect');
+    expect(JSON.stringify(inProgressView.questions)).not.toContain('rubric');
+
+    await expect(grading.getResultDetail(otherId, submission.id)).rejects.toThrow(
+      ForbiddenException,
+    );
+    const result = await grading.getResultDetail(studentId, submission.id);
+    expect(result.score).toBe(10);
+    expect(result.passed).toBe(true);
+    expect(result.questions[0]?.options.some((option) => option.isCorrect)).toBe(true);
+  });
+
+  it('manually grades an essay with audit trail, reopens a finalized score edit, then releases in MANUAL mode', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
+
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
+    expect(submission.status).toBe('PENDING_REVIEW');
+    await expect(grading.getResultDetail(studentId, submission.id)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    const answers = await prisma.answer.findMany({ where: { attemptId: submission.id } });
+    const firstAnswer = answers[0];
+    if (!firstAnswer) {
+      throw new Error('Submitted attempt has no answer');
+    }
+    const answerId = firstAnswer.id;
+
+    // First grade needs no reason; any later edit (score or feedback) does.
+    await grading.gradeAnswer(teacherId, answerId, { score: 8, feedback: 'Dat yeu cau' });
+    await expect(grading.gradeAnswer(teacherId, answerId, { score: 9 })).rejects.toThrow(
+      BadRequestException,
+    );
+    await grading.gradeAnswer(teacherId, answerId, {
+      score: 9,
+      reason: 'Danh gia lai y 2',
+    });
+
+    const audits = await prisma.gradingAudit.findMany({
+      where: { answerId },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audits.length).toBeGreaterThanOrEqual(2);
+    expect(audits[audits.length - 1]?.newScore).toBe(9);
+    expect(audits[audits.length - 1]?.reason).toBe('Danh gia lai y 2');
+
+    const finalized = await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+    expect(finalized.status).toBe('FINALIZED');
+    expect(finalized.releasedImmediately).toBe(false);
+    let stored = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    expect(stored.finalizedAt).toBeTruthy();
+    expect(stored.releasedAt).toBeNull();
+    await expect(grading.getResultDetail(studentId, submission.id)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    // Editing a finalized score must reopen the attempt and clear finalizedAt.
+    await grading.gradeAnswer(teacherId, answerId, {
+      score: 10,
+      reason: 'Rà soát cuối trước công bố',
+    });
+    stored = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    expect(stored.status).toBe('PENDING_REVIEW');
+    expect(stored.finalizedAt).toBeNull();
+    expect(stored.releasedAt).toBeNull();
+    expect(stored.score).toBe(10);
+    const auditsAfterReopen = await prisma.gradingAudit.findMany({ where: { answerId } });
+    expect(auditsAfterReopen.length).toBeGreaterThanOrEqual(3);
+    expect(auditsAfterReopen[auditsAfterReopen.length - 1]?.reason).toBe(
+      'Rà soát cuối trước công bố',
+    );
+    await expect(
+      grading.releaseResults(teacherId, fixture.testId, { attemptIds: [submission.id] }),
+    ).resolves.toMatchObject({ releasedCount: 0 });
+
+    await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+    await expect(
+      grading.releaseResults(teacherId, fixture.testId, { attemptIds: [submission.id] }),
+    ).resolves.toMatchObject({ releasedCount: 1 });
+
+    const result = await grading.getResultDetail(studentId, submission.id);
+    expect(result.score).toBe(10);
+    expect(result.status).toBe('RELEASED');
+  });
+
+  it('leaves a finalized attempt and its timestamps untouched on a no-op grade', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
+    const answer = await prisma.answer.findFirstOrThrow({ where: { attemptId: submission.id } });
+
+    await grading.gradeAnswer(teacherId, answer.id, { score: 8, feedback: 'Dat' });
+    await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+
+    const before = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    const auditsBefore = await prisma.gradingAudit.count({ where: { answerId: answer.id } });
+
+    const result = await grading.gradeAnswer(teacherId, answer.id, { score: 8, feedback: 'Dat' });
+    expect(result).toEqual({ success: true, score: 8 });
+
+    const after = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    expect(after.status).toBe('FINALIZED');
+    expect(after.score).toBe(before.score);
+    expect(after.finalizedAt).toEqual(before.finalizedAt);
+    expect(after.gradedAt).toEqual(before.gradedAt);
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(await prisma.gradingAudit.count({ where: { answerId: answer.id } })).toBe(auditsBefore);
+    const storedAnswer = await prisma.answer.findUniqueOrThrow({ where: { id: answer.id } });
+    expect(storedAnswer.feedback).toBe('Dat');
+  });
+
+  it('releases every attempt only after all attempts are finalized in AFTER_ALL_GRADED mode', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'AFTER_ALL_GRADED',
+      type: 'ESSAY',
+    });
+
+    const first = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai A');
+    const second = await startAndSubmit(otherId, fixture.joinCode, undefined, 'Bai B');
+    expect(first.status).toBe('PENDING_REVIEW');
+    expect(second.status).toBe('PENDING_REVIEW');
+
+    const answers = await prisma.answer.findMany({
+      where: { attemptId: { in: [first.id, second.id] } },
+    });
+    for (const answer of answers) {
+      await grading.gradeAnswer(teacherId, answer.id, {
+        score: answer.attemptId === first.id ? 10 : 7,
+      });
+    }
+
+    await grading.finalizeAttempt(teacherId, fixture.testId, first.id);
+    const firstPending = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
+    expect(firstPending.status).toBe('FINALIZED');
+    expect(firstPending.releasedAt).toBeNull();
+    await expect(grading.getResultDetail(studentId, first.id)).rejects.toThrow(BadRequestException);
+
+    await grading.finalizeAttempt(teacherId, fixture.testId, second.id);
+    const firstReleased = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
+    const secondReleased = await prisma.attempt.findUniqueOrThrow({ where: { id: second.id } });
+    expect(firstReleased.status).toBe('RELEASED');
+    expect(secondReleased.status).toBe('RELEASED');
+    expect((await grading.getResultDetail(studentId, first.id)).score).toBe(10);
+    expect((await grading.getResultDetail(otherId, second.id)).score).toBe(7);
+  });
+
+  it('rejects cross-user access and blocks grading after release', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
+
+    await expect(attempts.getAttemptDetail(otherId, submission.id)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      attempts.saveAnswers(otherId, submission.id, {
+        answers: [{ snapshotId: fixture.snapshotId, textAnswer: 'Gian lan' }],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(attempts.submitAttempt(otherId, submission.id)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(grading.getSubmissions(otherId, fixture.testId, {})).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      grading.getSubmissionDetail(otherId, fixture.testId, submission.id),
+    ).rejects.toThrow(ForbiddenException);
+
+    const answer = await prisma.answer.findFirstOrThrow({ where: { attemptId: submission.id } });
+    await expect(grading.gradeAnswer(otherId, answer.id, { score: 10 })).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    await grading.gradeAnswer(teacherId, answer.id, { score: 10 });
+    await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+    await grading.releaseResults(teacherId, fixture.testId, { attemptIds: [submission.id] });
+    await expect(
+      grading.gradeAnswer(teacherId, answer.id, {
+        score: 9,
+        reason: 'Sau công bố',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+});

@@ -106,10 +106,16 @@ export const AttemptsHistoryPage: React.FC = () => {
                       Bắt đầu: {startedDate}
                     </span>
                     <span className="flex items-center gap-1 font-medium text-slate-700">
-                      Điểm:{' '}
-                      {att.score !== null
-                        ? `${att.score}/${att.totalPoints}`
-                        : `Thang ${att.totalPoints}đ`}
+                      {att.resultAvailable ? (
+                        <>
+                          Kết quả:{' '}
+                          <span className="text-emerald-700">
+                            {att.score}/{att.totalPoints}
+                          </span>
+                        </>
+                      ) : (
+                        <>Thang {att.totalPoints}đ · chờ công bố</>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -122,6 +128,15 @@ export const AttemptsHistoryPage: React.FC = () => {
                       onClick={() => navigate(`/take-test/${att.id}`)}
                     >
                       Tiếp tục làm bài
+                      <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
+                    </Button>
+                  ) : att.resultAvailable ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => navigate(`/results/${att.id}`)}
+                    >
+                      Xem kết quả
                       <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
                     </Button>
                   ) : (
@@ -165,13 +180,18 @@ function getStatusBadge(status: AttemptStatus) {
         </Badge>
       );
     case 'FINALIZED':
+      return (
+        <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-xs">
+          Chờ công bố
+        </Badge>
+      );
     case 'RELEASED':
       return (
         <Badge
           variant="outline"
           className="bg-emerald-50 text-emerald-700 border-emerald-200 text-xs"
         >
-          Đã có kết quả
+          Đã công bố
         </Badge>
       );
     default:
