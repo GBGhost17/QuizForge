@@ -15,6 +15,7 @@ import {
   UpdateTestDto,
 } from './dto';
 import type {
+  AttemptSubmissionSummary,
   PaginatedResult,
   Test,
   TestQuestionSnapshot,
@@ -189,6 +190,51 @@ export class TestsService {
     }
 
     return this.mapToTest(test);
+  }
+
+  async getSubmissions(userId: string, testId: string): Promise<AttemptSubmissionSummary[]> {
+    const test = await this.prisma.test.findUnique({
+      where: { id: testId },
+      select: { authorId: true },
+    });
+
+    if (!test) {
+      throw new NotFoundException('Không tìm thấy đề thi');
+    }
+
+    if (test.authorId !== userId) {
+      throw new ForbiddenException('Bạn không có quyền xem bài nộp của đề thi này');
+    }
+
+    const attempts = await this.prisma.attempt.findMany({
+      where: { version: { testId, test: { authorId: userId } } },
+      select: {
+        id: true,
+        userId: true,
+        user: { select: { name: true } },
+        versionId: true,
+        attemptNumber: true,
+        status: true,
+        startedAt: true,
+        submittedAt: true,
+        score: true,
+        totalPoints: true,
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+
+    return attempts.map((attempt) => ({
+      id: attempt.id,
+      userId: attempt.userId,
+      participantName: attempt.user.name,
+      versionId: attempt.versionId,
+      attemptNumber: attempt.attemptNumber,
+      status: attempt.status,
+      startedAt: attempt.startedAt.toISOString(),
+      submittedAt: attempt.submittedAt?.toISOString() ?? null,
+      score: attempt.status === 'RELEASED' ? attempt.score : null,
+      totalPoints: attempt.totalPoints,
+    }));
   }
 
   /**

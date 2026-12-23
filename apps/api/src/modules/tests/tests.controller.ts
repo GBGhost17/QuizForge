@@ -33,7 +33,12 @@ import {
 } from './dto';
 import { CurrentUser } from '../auth/decorators';
 import { JwtAuthGuard } from '../auth/guards';
-import type { PaginatedResult, Test, TestQuestionSnapshot } from '@quizforge/shared-types';
+import type {
+  AttemptSubmissionSummary,
+  PaginatedResult,
+  Test,
+  TestQuestionSnapshot,
+} from '@quizforge/shared-types';
 
 @ApiTags('tests')
 @ApiBearerAuth()
@@ -71,6 +76,19 @@ export class TestsController {
   @ApiForbiddenResponse({ description: 'Không có quyền truy cập đề thi này' })
   async findOne(@CurrentUser('id') userId: string, @Param('id') testId: string): Promise<Test> {
     return this.testsService.findOne(userId, testId);
+  }
+
+  @Get(':id/attempts')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Lấy danh sách bài nộp của đề thi do người dùng sở hữu' })
+  @ApiOkResponse({ description: 'Danh sách bài nộp' })
+  @ApiNotFoundResponse({ description: 'Không tìm thấy đề thi' })
+  @ApiForbiddenResponse({ description: 'Không có quyền xem bài nộp' })
+  async getSubmissions(
+    @CurrentUser('id') userId: string,
+    @Param('id') testId: string,
+  ): Promise<AttemptSubmissionSummary[]> {
+    return this.testsService.getSubmissions(userId, testId);
   }
 
   @Patch(':id')

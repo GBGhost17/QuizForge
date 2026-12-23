@@ -111,6 +111,9 @@ describe('TestsService', () => {
       }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    attempt: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     $transaction: jest.fn().mockImplementation((args) => {
       if (typeof args === 'function') {
         return args(mockPrisma);
@@ -170,6 +173,88 @@ describe('TestsService', () => {
     it('throws ForbiddenException if test is owned by another user', async () => {
       mockPrisma.test.findUnique.mockResolvedValueOnce({ ...mockTest, authorId: 'other-user' });
       await expect(service.findOne('user-1', 'test-1')).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('getSubmissions', () => {
+    it('returns owned test submissions and hides scores before release', async () => {
+      mockPrisma.test.findUnique.mockResolvedValueOnce({ id: 'test-1', authorId: 'user-1' });
+      mockPrisma.attempt.findMany.mockResolvedValueOnce([
+        {
+          id: 'att-finalized',
+          userId: 'student-1',
+          versionId: 'ver-1',
+          attemptNumber: 1,
+          status: 'FINALIZED',
+          score: 8,
+          totalPoints: 10,
+          startedAt: new Date('2026-12-20T10:00:00Z'),
+          submittedAt: new Date('2026-12-20T10:20:00Z'),
+          user: { name: 'Student One' },
+        },
+        {
+          id: 'att-released',
+          userId: 'student-2',
+          versionId: 'ver-2',
+          attemptNumber: 1,
+          status: 'RELEASED',
+          score: 9,
+          totalPoints: 10,
+          startedAt: new Date('2026-12-20T09:00:00Z'),
+          submittedAt: new Date('2026-12-20T09:15:00Z'),
+          user: { name: 'Student Two' },
+        },
+      ]);
+
+      const submissions = await service.getSubmissions('user-1', 'test-1');
+
+      expect(mockPrisma.attempt.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { version: { testId: 'test-1', test: { authorId: 'user-1' } } },
+        }),
+      );
+      expect(submissions).toEqual([
+        {
+          id: 'att-finalized',
+          userId: 'student-1',
+          participantName: 'Student One',
+          versionId: 'ver-1',
+          attemptNumber: 1,
+          status: 'FINALIZED',
+          startedAt: '2026-12-20T10:00:00.000Z',
+          submittedAt: '2026-12-20T10:20:00.000Z',
+          score: null,
+          totalPoints: 10,
+        },
+        {
+          id: 'att-released',
+          userId: 'student-2',
+          participantName: 'Student Two',
+          versionId: 'ver-2',
+          attemptNumber: 1,
+          status: 'RELEASED',
+          startedAt: '2026-12-20T09:00:00.000Z',
+          submittedAt: '2026-12-20T09:15:00.000Z',
+          score: 9,
+          totalPoints: 10,
+        },
+      ]);
+    });
+
+    it('rejects a non-owner before querying submissions', async () => {
+      mockPrisma.test.findUnique.mockResolvedValueOnce({ id: 'test-1', authorId: 'other-user' });
+
+      await expect(service.getSubmissions('user-1', 'test-1')).rejects.toThrow(ForbiddenException);
+      expect(mockPrisma.attempt.findMany).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when the test does not exist', async () => {
+      mockPrisma.test.findUnique.mockResolvedValueOnce(null);
+
+      await expect(service.getSubmissions('user-1', 'missing-test')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(mockPrisma.attempt.findMany).not.toHaveBeenCalled();
     });
   });
 

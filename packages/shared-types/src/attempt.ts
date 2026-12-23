@@ -96,3 +96,16 @@ export interface AttemptSummary {
   score?: number | null;
   totalPoints: number;
 }
+
+export interface AttemptSubmissionSummary {
+  id: string;
+  userId: string;
+  participantName: string;
+  versionId: string;
+  attemptNumber: number;
+  status: AttemptStatus;
+  startedAt: string;
+  submittedAt: string | null;
+  score: number | null;
+  totalPoints: number;
+}
