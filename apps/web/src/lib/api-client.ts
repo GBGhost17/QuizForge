@@ -4,13 +4,23 @@ import type { AuthResponse } from '@quizforge/shared-types';
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1';
 
-export const refreshSessionRequest = async (): Promise<AuthResponse> => {
-  const response = await axios.post<AuthResponse>(
-    `${API_BASE_URL}/auth/refresh`,
-    {},
-    { withCredentials: true },
-  );
-  return response.data;
+let refreshSessionPromise: Promise<AuthResponse> | null = null;
+
+export const refreshSessionRequest = (): Promise<AuthResponse> => {
+  if (!refreshSessionPromise) {
+    refreshSessionPromise = axios
+      .post<AuthResponse>(
+        `${API_BASE_URL}/auth/refresh`,
+        {},
+        { withCredentials: true },
+      )
+      .then((response) => response.data)
+      .finally(() => {
+        refreshSessionPromise = null;
+      });
+  }
+
+  return refreshSessionPromise;
 };
 
 export const apiClient = axios.create({
