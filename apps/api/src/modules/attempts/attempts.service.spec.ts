@@ -183,6 +183,47 @@ describe('AttemptsService', () => {
     });
   });
 
+  describe('getUserAttempts & Release Policy', () => {
+    it('hides scores until an attempt is released', async () => {
+      mockPrisma.attempt.findMany.mockResolvedValue([
+        {
+          id: 'att-finalized',
+          versionId: 'ver-1',
+          sessionId: 'sess-1',
+          attemptNumber: 1,
+          status: 'FINALIZED',
+          score: 8,
+          totalPoints: 10,
+          startedAt: new Date('2026-11-11T20:00:00Z'),
+          submittedAt: new Date('2026-11-11T20:20:00Z'),
+          version: { title: 'Math Quiz', test: { title: 'Math Test' } },
+        },
+        {
+          id: 'att-released',
+          versionId: 'ver-1',
+          sessionId: 'sess-1',
+          attemptNumber: 2,
+          status: 'RELEASED',
+          score: 9,
+          totalPoints: 10,
+          startedAt: new Date('2026-11-12T20:00:00Z'),
+          submittedAt: new Date('2026-11-12T20:20:00Z'),
+          version: { title: 'Math Quiz', test: { title: 'Math Test' } },
+        },
+      ]);
+
+      const attempts = await service.getUserAttempts('user-1');
+
+      expect(mockPrisma.attempt.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: 'user-1' } }),
+      );
+      expect(attempts).toEqual([
+        expect.objectContaining({ id: 'att-finalized', status: 'FINALIZED', score: null }),
+        expect.objectContaining({ id: 'att-released', status: 'RELEASED', score: 9 }),
+      ]);
+    });
+  });
+
   describe('saveAnswers (Autosave)', () => {
     it('saves answers batch within time limit', async () => {
       mockPrisma.attempt.findUnique.mockResolvedValue({

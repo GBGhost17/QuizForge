@@ -507,7 +507,7 @@ export class AttemptsService {
       status: a.status,
       startedAt: a.startedAt.toISOString(),
       submittedAt: a.submittedAt?.toISOString() ?? null,
-      score: a.score,
+      score: a.status === 'RELEASED' ? a.score : null,
       totalPoints: a.totalPoints,
     }));
   }
