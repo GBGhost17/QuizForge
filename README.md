@@ -1,13 +1,14 @@
 # QuizForge
 
 Responsive, accessible, full-stack assessment platform for teachers, students, and independent learners.
-**Status:** Stage S01 (repository bootstrap). No product features yet.
+**Status:** Stage S10 (history & MVP hardening) in progress on `dev-optimization`. Core flows S00–S09 complete: auth, question banks, Markdown import, test builder/publishing, attempt engine, grading & result release.
 
 - Requirements: [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md)
 - Roadmap and stage gates: [`docs/ROADMAP.md`](docs/ROADMAP.md)
 - Architecture decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- Deployment guide: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - Project overview (vision, MVP, non-goals): [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md)
-- Coding agents: start with [`AGENTS.md`](AGENTS.md), then `agent/rules/` and `agent/skills/`.
+- Coding agents: start with [`AGENTS.md`](AGENTS.md), then `.agents/rules/` and `.agents/skills/`.
 
 ## Prerequisites
 
@@ -30,15 +31,15 @@ pnpm dev                      # web: http://localhost:5173  api: http://localhos
 
 ## Commands
 
-| Command                                 | Purpose                                                           |
-| --------------------------------------- | ----------------------------------------------------------------- |
-| `pnpm dev`                              | Run API and web in watch mode                                     |
-| `pnpm build`                            | Build all workspaces                                              |
-| `pnpm lint`                             | ESLint across the repo                                            |
-| `pnpm typecheck`                        | `tsc --noEmit` in every workspace                                 |
-| `pnpm test`                             | Vitest (web, validation) and Jest/Supertest (api)                 |
-| `pnpm format` / `pnpm format:check`     | Prettier                                                          |
-| `pnpm --filter @quizforge/web test:e2e` | Playwright smoke test (needs `pnpm exec playwright install` once) |
+| Command                                 | Purpose                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`                              | Run API and web in watch mode                                                                          |
+| `pnpm build`                            | Build all workspaces                                                                                   |
+| `pnpm lint`                             | ESLint across the repo                                                                                 |
+| `pnpm typecheck`                        | `tsc --noEmit` in every workspace                                                                      |
+| `pnpm test`                             | Vitest (web, validation) and Jest/Supertest (api)                                                      |
+| `pnpm format` / `pnpm format:check`     | Prettier                                                                                               |
+| `pnpm --filter @quizforge/web test:e2e` | Playwright smoke + S10 golden path (needs `pnpm exec playwright install` once; API+DB must be running) |
 
 ## Architecture summary
 

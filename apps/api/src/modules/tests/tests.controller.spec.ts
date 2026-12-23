@@ -23,6 +23,7 @@ describe('TestsController', () => {
       meta: { page: 1, limit: 10, total: 1, totalPages: 1 },
     }),
     findOne: jest.fn().mockResolvedValue(mockTest),
+    getSubmissions: jest.fn().mockResolvedValue([{ id: 'att-1', status: 'RELEASED', score: 9 }]),
     update: jest.fn().mockResolvedValue({ ...mockTest, title: 'Đã đổi tên' }),
     remove: jest.fn().mockResolvedValue({ success: true, message: 'Xóa đề thi thành công' }),
     addQuestion: jest.fn().mockResolvedValue({ id: 'snap-1', points: 1 }),
@@ -60,6 +61,12 @@ describe('TestsController', () => {
     const result = await controller.findOne('user-1', 'test-1');
     expect(mockTestsService.findOne).toHaveBeenCalledWith('user-1', 'test-1');
     expect(result.id).toBe('test-1');
+  });
+
+  it('gets submissions for an owned test', async () => {
+    const result = await controller.getSubmissions('user-1', 'test-1');
+    expect(mockTestsService.getSubmissions).toHaveBeenCalledWith('user-1', 'test-1');
+    expect(result[0]?.id).toBe('att-1');
   });
 
   it('publishes test', async () => {

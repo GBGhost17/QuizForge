@@ -16,7 +16,6 @@ apps/api/src/generated/
 .vscode/
 
 # Documentation & agent logs
-docs/
 AGENTS.md
 DEV-LOG.md
 progress.md

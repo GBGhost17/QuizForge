@@ -15,6 +15,7 @@ import { MarkdownImportPage } from '../pages/import/MarkdownImportPage';
 import { TestsPage } from '../pages/tests/TestsPage';
 import { TestEditorPage } from '../pages/tests/TestEditorPage';
 import { TestDetailPage } from '../pages/tests/TestDetailPage';
+import { TestSubmissionsPage } from '../pages/tests/TestSubmissionsPage';
 import { JoinSessionPage } from '../pages/attempts/JoinSessionPage';
 import { TakeTestPage } from '../pages/attempts/TakeTestPage';
 import { AttemptSubmittedPage } from '../pages/attempts/AttemptSubmittedPage';
@@ -111,6 +112,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute>
             <TestEditorPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'tests/:id/submissions',
+        element: (
+          <ProtectedRoute>
+            <TestSubmissionsPage />
           </ProtectedRoute>
         ),
       },
