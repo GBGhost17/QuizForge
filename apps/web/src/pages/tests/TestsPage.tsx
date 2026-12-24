@@ -21,6 +21,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../comp
 import { Badge } from '../../components/ui/badge';
 import { CreateTestModal } from '../../components/tests/CreateTestModal';
 import { QRCodeModal } from '../../components/tests/QRCodeModal';
+import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
 import type { CreateTestDto, Test, TestStatus } from '@quizforge/shared-types';
 
 export function TestsPage() {
@@ -176,9 +177,11 @@ export function TestsPage() {
                     </Badge>
                   </div>
                   {test.description && (
-                    <p className="text-xs text-slate-500 line-clamp-2 dark:text-slate-400">
-                      {test.description}
-                    </p>
+                    <MarkdownMathPreview
+                      content={test.description}
+                      variant="compact"
+                      className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400"
+                    />
                   )}
                 </CardHeader>
 

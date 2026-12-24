@@ -14,6 +14,7 @@ import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
 import { Alert, AlertDescription } from '../ui/alert';
 import { LoadingSpinner } from '../common/LoadingSpinner';
+import { MarkdownMathPreview } from '../common/MarkdownMathPreview';
 import { useQuestionBanks, useCreateQuestionBank } from '../../hooks/useQuestionBanks';
 
 interface SelectTargetBankModalProps {
@@ -234,9 +235,11 @@ export function SelectTargetBankModal({
                             </Badge>
                           </div>
                           {bank.description && (
-                            <p className="text-[11px] text-slate-500 line-clamp-2 whitespace-pre-line">
-                              {bank.description}
-                            </p>
+                            <MarkdownMathPreview
+                              content={bank.description}
+                              variant="compact"
+                              className="line-clamp-2 text-[11px] text-slate-500"
+                            />
                           )}
                         </div>
 

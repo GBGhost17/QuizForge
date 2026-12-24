@@ -326,7 +326,11 @@ function AnswerCard({
                       )}
                     </div>
                     {option.explanation && (
-                      <p className="mt-1 text-xs text-slate-500">{option.explanation}</p>
+                      <MarkdownMathPreview
+                        content={option.explanation}
+                        variant="compact"
+                        className="mt-1 text-xs text-slate-500"
+                      />
                     )}
                   </div>
                 </div>

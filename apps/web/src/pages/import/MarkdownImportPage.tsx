@@ -844,7 +844,7 @@ function QuestionPreviewCard({
                 <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
                   {q.rubric.criteria.map((c, cIdx) => (
                     <li key={cIdx} className="text-slate-600 dark:text-slate-400">
-                      {c.description}
+                      <MarkdownMathPreview content={c.description} variant="compact" />
                     </li>
                   ))}
                 </ul>

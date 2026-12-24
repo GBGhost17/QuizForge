@@ -3,10 +3,57 @@ import { render } from '@testing-library/react';
 import { MarkdownMathPreview } from './MarkdownMathPreview';
 
 describe('MarkdownMathPreview', () => {
+  it('renders headings, emphasis, lists, line breaks, and tables', () => {
+    const markdown =
+      '# Tiêu đề\n\n**đậm** *nghiêng* ~~gạch~~  \ndòng hai\n\n- Một\n- Hai\n\n| Cột |\n| --- |\n| Giá trị |';
+    const { container } = render(<MarkdownMathPreview content={markdown} />);
+    expect(container.querySelector('h2')?.textContent).toBe('Tiêu đề');
+    expect(container.querySelector('strong')?.textContent).toBe('đậm');
+    expect(container.querySelector('em')?.textContent).toBe('nghiêng');
+    expect(container.querySelector('del')?.textContent).toBe('gạch');
+    expect(container.querySelector('ul li')?.textContent).toBe('Một');
+    expect(container.querySelector('br')).toBeTruthy();
+    expect(container.querySelector('table td')?.textContent).toBe('Giá trị');
+  });
+
+  it('renders fenced code and compact variants', () => {
+    const tagged = render(
+      <MarkdownMathPreview content={'```ts\nconst x = 1;\n```'} variant="compact" />,
+    );
+    expect(tagged.container.querySelectorAll('pre')).toHaveLength(1);
+    expect(tagged.container.querySelectorAll('pre > code')).toHaveLength(1);
+    expect(tagged.container.querySelector('pre code')?.textContent).toContain('const x = 1;');
+    expect(tagged.container.firstElementChild?.getAttribute('data-variant')).toBe('compact');
+
+    const untagged = render(<MarkdownMathPreview content={'```\nconst y = 2;\n```'} />);
+    expect(untagged.container.querySelectorAll('pre')).toHaveLength(1);
+    expect(untagged.container.querySelectorAll('pre > code')).toHaveLength(1);
+    expect(untagged.container.querySelector('pre code')?.textContent).toContain('const y = 2;');
+  });
+
+  it('removes executable HTML, event handlers, and unsafe links', () => {
+    const markdown =
+      '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)"> [bad](javascript:alert%281%29) $\\href{javascript:alert(1)}{x}$ [safe](https://example.com)';
+    const { container } = render(<MarkdownMathPreview content={markdown} />);
+    expect(container.querySelector('script, img')).toBeNull();
+    expect(container.querySelector('[onerror]')).toBeNull();
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+    expect(container.querySelector('.katex a[href]')).toBeNull();
+    expect(container.querySelector('a[href="https://example.com"]')?.getAttribute('rel')).toBe(
+      'noopener noreferrer',
+    );
+  });
+
   it('renders plain markdown text with paragraphs', () => {
     const { container } = render(<MarkdownMathPreview content="Hello **QuizForge**" />);
     expect(container.textContent).toContain('Hello QuizForge');
     expect(container.querySelector('strong')?.textContent).toBe('QuizForge');
+  });
+
+  it('normalizes decomposed Vietnamese text to NFC', () => {
+    const decomposed = 'a\u0306\u0301';
+    const { container } = render(<MarkdownMathPreview content={decomposed} />);
+    expect(container.textContent).toBe(decomposed.normalize('NFC'));
   });
 
   it('renders inline math expressions with KaTeX', () => {
@@ -17,6 +64,14 @@ describe('MarkdownMathPreview', () => {
     // KaTeX wraps math in span.katex
     const katexElement = container.querySelector('.katex');
     expect(katexElement).toBeTruthy();
+  });
+
+  it('renders fractions and square roots as KaTeX MathML', () => {
+    const { container } = render(
+      <MarkdownMathPreview content={'$\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$'} />,
+    );
+    expect(container.querySelector('mfrac')).toBeTruthy();
+    expect(container.querySelector('msqrt')).toBeTruthy();
   });
 
   it('renders display math block equations with KaTeX', () => {
