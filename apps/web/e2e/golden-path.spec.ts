@@ -73,7 +73,7 @@ test.describe('S10 golden path: submissions & history', () => {
 
     const publishRes = await request.post(`${API_BASE}/tests/${createdTest.id}/publish`, {
       headers: { Authorization: `Bearer ${teacherToken}` },
-      data: {},
+      data: { releaseMode: 'MANUAL' },
     });
     expect(publishRes.ok()).toBeTruthy();
     const published = await publishRes.json();

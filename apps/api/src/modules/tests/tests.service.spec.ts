@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { TestsService } from './tests.service';
+import { GradingService } from '../grading/grading.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
 describe('TestsService', () => {
   let service: TestsService;
+  let gradingService: GradingService;
 
   const mockDate = new Date('2026-01-01T00:00:00.000Z');
 
@@ -53,7 +55,8 @@ describe('TestsService', () => {
     shuffleQuestions: false,
     shuffleOptions: false,
     releaseMode: 'ON_FINALIZATION',
-    passScore: 5.0,
+    multipleChoiceScoring: 'EXACT_MATCH',
+    passScore: 0.5,
     totalPoints: 1.0,
     isPublished: false,
     publishedAt: null,
@@ -77,6 +80,7 @@ describe('TestsService', () => {
   };
 
   const mockPrisma = {
+    $queryRaw: jest.fn(),
     test: {
       create: jest.fn().mockResolvedValue(mockTest),
       count: jest.fn().mockResolvedValue(1),
@@ -113,6 +117,7 @@ describe('TestsService', () => {
     },
     attempt: {
       findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     $transaction: jest.fn().mockImplementation((args) => {
       if (typeof args === 'function') {
@@ -126,10 +131,24 @@ describe('TestsService', () => {
     jest.clearAllMocks();
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [TestsService, { provide: PrismaService, useValue: mockPrisma }],
+      providers: [
+        TestsService,
+        { provide: PrismaService, useValue: mockPrisma },
+        {
+          provide: GradingService,
+          useValue: {
+            gradeSubmittedAttempt: jest.fn().mockResolvedValue({
+              status: 'FINALIZED',
+              score: 0,
+              needsManualReview: false,
+            }),
+          },
+        },
+      ],
     }).compile();
 
     service = module.get<TestsService>(TestsService);
+    gradingService = module.get<GradingService>(GradingService);
   });
 
   describe('create', () => {
@@ -146,6 +165,23 @@ describe('TestsService', () => {
       expect(result.id).toBe('test-1');
       expect(result.status).toBe('DRAFT');
       expect(result.versions?.[0]?.versionNumber).toBe(1);
+    });
+
+    it('persists multiple-choice partial-credit policy', async () => {
+      await service.create('user-1', {
+        title: 'Kiểm tra trắc nghiệm',
+        multipleChoiceScoring: 'PARTIAL_CREDIT',
+      });
+
+      expect(mockPrisma.test.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            versions: {
+              create: expect.objectContaining({ multipleChoiceScoring: 'PARTIAL_CREDIT' }),
+            },
+          }) as unknown,
+        }),
+      );
     });
   });
 
@@ -349,6 +385,26 @@ describe('TestsService', () => {
 
       await expect(service.publish('user-1', 'test-1')).rejects.toThrow(BadRequestException);
     });
+
+    it('rejects passScore greater than the computed total points', async () => {
+      await expect(service.publish('user-1', 'test-1', { passScore: 2 })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a stored passScore greater than the computed total points', async () => {
+      mockPrisma.test.findUnique.mockResolvedValueOnce({
+        ...mockTest,
+        versions: [{ ...mockTestVersion, passScore: 3 }],
+      });
+
+      await expect(service.publish('user-1', 'test-1')).rejects.toThrow(BadRequestException);
+    });
+
+    it('accepts passScore within the computed total points', async () => {
+      await expect(service.publish('user-1', 'test-1', { passScore: 1 })).resolves.toBeDefined();
+    });
   });
 
   describe('close', () => {
@@ -370,6 +426,28 @@ describe('TestsService', () => {
         expect.objectContaining({
           data: expect.objectContaining({ status: 'ENDED' }),
         }),
+      );
+    });
+
+    it('auto-submits and grades in-progress attempts before closing', async () => {
+      mockPrisma.test.findUnique.mockResolvedValueOnce({
+        ...mockTest,
+        status: 'PUBLISHED',
+      });
+      mockPrisma.attempt.findMany.mockResolvedValueOnce([{ id: 'attempt-1' }]);
+      mockPrisma.attempt.updateMany.mockResolvedValueOnce({ count: 1 });
+
+      await service.close('user-1', 'test-1');
+
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: 'IN_PROGRESS' }) as unknown,
+          data: expect.objectContaining({ status: 'SUBMITTED' }) as unknown,
+        }),
+      );
+      expect(gradingService.gradeSubmittedAttempt).toHaveBeenCalledWith(
+        expect.anything(),
+        'attempt-1',
       );
     });
 

@@ -2,9 +2,11 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GradingService } from '../grading/grading.service';
 import { Prisma } from '@prisma/client';
 import type {
   AttemptDetail,
@@ -18,9 +20,21 @@ import type {
   SubmitAttemptResponse,
 } from '@quizforge/shared-types';
 
+function expirationCutoff(now = new Date()): Date {
+  return new Date(now.getTime() - 30_000);
+}
+
 @Injectable()
 export class AttemptsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(AttemptsService.name);
+  private readonly expirationFailures = new Map<string, number>();
+  private static readonly EXPIRATION_COOLDOWN_MS = 60_000;
+  private static readonly MAX_EXPIRATION_COOLDOWNS = 500;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gradingService: GradingService,
+  ) {}
 
   /**
    * Xem trước thông tin phòng thi trước khi thí sinh bắt đầu làm bài
@@ -155,32 +169,20 @@ export class AttemptsService {
     // 1. Kiểm tra bài làm đang dang dở (IN_PROGRESS)
     const activeAttempt = session.version.attempts.find((a) => a.status === 'IN_PROGRESS');
     if (activeAttempt) {
-      const now = new Date();
+      const cutoff = expirationCutoff();
       // Nếu có timeLimit và đã quá hạn (cộng 30s grace period) -> tự động submit
-      if (activeAttempt.expiresAt && now.getTime() > activeAttempt.expiresAt.getTime() + 30000) {
-        await this.prisma.attempt.update({
-          where: { id: activeAttempt.id },
-          data: { status: 'SUBMITTED', submittedAt: activeAttempt.expiresAt },
-        });
+      if (activeAttempt.expiresAt && activeAttempt.expiresAt <= cutoff) {
+        await this.submitExpiredAttempt(
+          activeAttempt.id,
+          activeAttempt.expiresAt,
+          cutoff,
+          session.version.id,
+        );
       } else {
         return this.getAttemptDetail(userId, activeAttempt.id);
       }
     }
 
-    // 2. Kiểm tra giới hạn số lượt thi
-    const completedAttempts = await this.prisma.attempt.count({
-      where: {
-        versionId: session.version.id,
-        userId,
-        status: { not: 'IN_PROGRESS' },
-      },
-    });
-
-    if (completedAttempts >= session.version.maxAttempts) {
-      throw new BadRequestException('Bạn đã sử dụng hết số lượt làm bài cho phép');
-    }
-
-    const attemptNumber = completedAttempts + 1;
     const now = new Date();
     const expiresAt = session.version.timeLimitMinutes
       ? new Date(now.getTime() + session.version.timeLimitMinutes * 60 * 1000)
@@ -214,12 +216,34 @@ export class AttemptsService {
 
     // 4. Khởi tạo nguyên tử trong Prisma transaction
     const attempt = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${session.version.id} FOR UPDATE`;
+      const activeAttempt = await tx.attempt.findFirst({
+        where: {
+          versionId: session.version.id,
+          userId,
+          status: 'IN_PROGRESS',
+        },
+        select: { id: true },
+      });
+      if (activeAttempt) return activeAttempt;
+
+      const completedAttempts = await tx.attempt.count({
+        where: {
+          versionId: session.version.id,
+          userId,
+          status: { not: 'IN_PROGRESS' },
+        },
+      });
+      if (completedAttempts >= session.version.maxAttempts) {
+        throw new BadRequestException('Bạn đã sử dụng hết số lượt làm bài cho phép');
+      }
+
       const created = await tx.attempt.create({
         data: {
           versionId: session.version.id,
           sessionId: session.id,
           userId,
-          attemptNumber,
+          attemptNumber: completedAttempts + 1,
           status: 'IN_PROGRESS',
           totalPoints: session.version.totalPoints,
           startedAt: now,
@@ -240,6 +264,82 @@ export class AttemptsService {
     });
 
     return this.getAttemptDetail(userId, attempt.id);
+  }
+
+  async processExpiredAttempts(now = new Date()): Promise<number> {
+    const cutoff = expirationCutoff(now);
+    this.clearExpiredCooldowns(now.getTime());
+    const expiredAttempts = await this.prisma.attempt.findMany({
+      where: {
+        status: 'IN_PROGRESS',
+        expiresAt: { lte: cutoff },
+      },
+      select: { id: true, expiresAt: true, versionId: true },
+      orderBy: { expiresAt: 'asc' },
+      take: 100 + this.expirationFailures.size,
+    });
+
+    let processedCount = 0;
+    let attemptedCount = 0;
+    for (const attempt of expiredAttempts) {
+      if (attemptedCount >= 100) break;
+      if ((this.expirationFailures.get(attempt.id) ?? 0) > now.getTime()) continue;
+      if (!attempt.expiresAt) continue;
+      attemptedCount += 1;
+      try {
+        if (
+          await this.submitExpiredAttempt(attempt.id, attempt.expiresAt, cutoff, attempt.versionId)
+        ) {
+          processedCount += 1;
+        }
+        this.expirationFailures.delete(attempt.id);
+      } catch (error) {
+        this.expirationFailures.delete(attempt.id);
+        if (this.expirationFailures.size >= AttemptsService.MAX_EXPIRATION_COOLDOWNS) {
+          const oldestAttemptId = this.expirationFailures.keys().next().value;
+          if (oldestAttemptId) this.expirationFailures.delete(oldestAttemptId);
+        }
+        this.expirationFailures.set(
+          attempt.id,
+          now.getTime() + AttemptsService.EXPIRATION_COOLDOWN_MS,
+        );
+        const errorType = error instanceof Error ? error.constructor.name : typeof error;
+        this.logger.warn(
+          JSON.stringify({ event: 'attempt_expiration_failed', attemptId: attempt.id, errorType }),
+        );
+      }
+    }
+    return processedCount;
+  }
+
+  private clearExpiredCooldowns(now: number): void {
+    for (const [attemptId, cooldownUntil] of this.expirationFailures) {
+      if (cooldownUntil <= now) this.expirationFailures.delete(attemptId);
+    }
+  }
+
+  private async submitExpiredAttempt(
+    attemptId: string,
+    expiresAt: Date,
+    cutoff: Date,
+    versionId: string,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
+      const updated = await tx.attempt.updateMany({
+        where: {
+          id: attemptId,
+          status: 'IN_PROGRESS',
+          expiresAt: { lte: cutoff },
+        },
+        data: { status: 'SUBMITTED', submittedAt: expiresAt },
+      });
+
+      if (updated.count === 0) return false;
+      await this.gradingService.gradeSubmittedAttempt(tx, attemptId);
+      return true;
+    });
   }
 
   /**
@@ -386,29 +486,26 @@ export class AttemptsService {
     attemptId: string,
     dto: SaveAnswersBatchDto,
   ): Promise<SaveAnswersResponse> {
-    const attempt = await this.prisma.attempt.findUnique({
-      where: { id: attemptId },
-    });
-
-    if (!attempt) {
-      throw new NotFoundException('Không tìm thấy bài làm');
-    }
-
-    if (attempt.userId !== userId) {
-      throw new ForbiddenException('Bạn không có quyền cập nhật bài làm này');
-    }
-
-    if (attempt.status !== 'IN_PROGRESS') {
-      throw new BadRequestException('Bài làm đã được nộp hoặc không ở trạng thái mở');
-    }
-
-    // Kiểm tra thời hạn làm bài (cho phép 30 giây grace period do độ trễ mạng)
-    const now = new Date();
-    if (attempt.expiresAt && now.getTime() > attempt.expiresAt.getTime() + 30000) {
-      throw new BadRequestException('Đã hết thời gian làm bài thi');
-    }
-
     await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
+      const attempt = await tx.attempt.findUnique({ where: { id: attemptId } });
+
+      if (!attempt) {
+        throw new NotFoundException('Không tìm thấy bài làm');
+      }
+
+      if (attempt.userId !== userId) {
+        throw new ForbiddenException('Bạn không có quyền cập nhật bài làm này');
+      }
+
+      if (attempt.status !== 'IN_PROGRESS') {
+        throw new BadRequestException('Bài làm đã được nộp hoặc không ở trạng thái mở');
+      }
+
+      if (attempt.expiresAt && attempt.expiresAt <= expirationCutoff()) {
+        throw new BadRequestException('Đã hết thời gian làm bài thi');
+      }
+
       for (const item of dto.answers) {
         await tx.answer.upsert({
           where: {
@@ -447,14 +544,20 @@ export class AttemptsService {
    */
   async submitAttempt(userId: string, attemptId: string): Promise<SubmitAttemptResponse> {
     return this.prisma.$transaction(async (tx) => {
-      const attempt = await tx.attempt.findUnique({
-        where: { id: attemptId },
-      });
+      const initialAttempt = await tx.attempt.findUnique({ where: { id: attemptId } });
 
-      if (!attempt) {
+      if (!initialAttempt) {
         throw new NotFoundException('Không tìm thấy bài làm');
       }
 
+      if (initialAttempt.userId !== userId) {
+        throw new ForbiddenException('Bạn không có quyền nộp bài làm này');
+      }
+
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${initialAttempt.versionId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
+      const attempt = await tx.attempt.findUnique({ where: { id: attemptId } });
+      if (!attempt) throw new NotFoundException('Không tìm thấy bài làm');
       if (attempt.userId !== userId) {
         throw new ForbiddenException('Bạn không có quyền nộp bài làm này');
       }
@@ -463,19 +566,27 @@ export class AttemptsService {
         throw new BadRequestException('Bài làm đã được nộp trước đó hoặc không ở trạng thái mở');
       }
 
-      const submitted = await tx.attempt.update({
-        where: { id: attemptId },
+      const submittedAt = new Date();
+      const submitted = await tx.attempt.updateMany({
+        where: { id: attemptId, userId, status: 'IN_PROGRESS' },
         data: {
           status: 'SUBMITTED',
-          submittedAt: new Date(),
+          submittedAt,
         },
       });
+      if (submitted.count === 0) {
+        throw new BadRequestException('Bài làm đã được nộp trước đó hoặc không ở trạng thái mở');
+      }
+
+      const grading = await this.gradingService.gradeSubmittedAttempt(tx, attemptId);
 
       return {
-        id: submitted.id,
-        status: submitted.status,
-        submittedAt: (submitted.submittedAt ?? new Date()).toISOString(),
-        message: 'Nộp bài thi thành công',
+        id: attemptId,
+        status: grading.status,
+        submittedAt: submittedAt.toISOString(),
+        message: grading.needsManualReview
+          ? 'Nộp bài thi thành công. Bài làm đang chờ giáo viên chấm phần tự luận.'
+          : 'Nộp bài thi thành công',
       };
     });
   }
@@ -498,18 +609,25 @@ export class AttemptsService {
       orderBy: { startedAt: 'desc' },
     });
 
-    return attempts.map((a) => ({
-      id: a.id,
-      versionId: a.versionId,
-      sessionId: a.sessionId,
-      testTitle: a.version.title || a.version.test.title,
-      attemptNumber: a.attemptNumber,
-      status: a.status,
-      startedAt: a.startedAt.toISOString(),
-      submittedAt: a.submittedAt?.toISOString() ?? null,
-      score: a.status === 'RELEASED' ? a.score : null,
-      totalPoints: a.totalPoints,
-    }));
+    return attempts.map((a) => {
+      const resultAvailable = a.status === 'RELEASED';
+      return {
+        id: a.id,
+        versionId: a.versionId,
+        sessionId: a.sessionId,
+        testTitle: a.version.title || a.version.test.title,
+        attemptNumber: a.attemptNumber,
+        status: a.status,
+        startedAt: a.startedAt.toISOString(),
+        submittedAt: a.submittedAt?.toISOString() ?? null,
+        gradedAt: a.gradedAt?.toISOString() ?? null,
+        finalizedAt: a.finalizedAt?.toISOString() ?? null,
+        releasedAt: a.releasedAt?.toISOString() ?? null,
+        score: resultAvailable ? a.score : null,
+        totalPoints: a.totalPoints,
+        resultAvailable,
+      };
+    });
   }
 
   /**

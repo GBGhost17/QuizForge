@@ -23,6 +23,7 @@ describe('Test Validation Schemas (Stage S07)', () => {
         expect(res.data.shuffleQuestions).toBe(true);
         expect(res.data.shuffleOptions).toBe(true);
         expect(res.data.releaseMode).toBe('ON_FINALIZATION');
+        expect(res.data.multipleChoiceScoring).toBe('EXACT_MATCH');
       }
     });
 

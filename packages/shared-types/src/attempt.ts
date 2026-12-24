@@ -93,8 +93,14 @@ export interface AttemptSummary {
   status: AttemptStatus;
   startedAt: string;
   submittedAt?: string | null;
+  gradedAt?: string | null;
+  finalizedAt?: string | null;
+  releasedAt?: string | null;
+  /** Chỉ có mặt khi status === 'RELEASED' */
   score?: number | null;
   totalPoints: number;
+  /** true nếu kết quả đã được phát hành cho học sinh */
+  resultAvailable?: boolean;
 }
 
 export interface AttemptSubmissionSummary {

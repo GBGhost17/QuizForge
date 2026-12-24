@@ -1,7 +1,7 @@
 # QuizForge
 
 Responsive, accessible, full-stack assessment platform for teachers, students, and independent learners.
-**Status:** Stage S10 (history & MVP hardening) in progress on `dev-optimization`. Core flows S00–S09 complete: auth, question banks, Markdown import, test builder/publishing, attempt engine, grading & result release.
+**Status:** S09 grading and result release are integrated. S10 history and MVP hardening work is also present.
 
 - Requirements: [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md)
 - Roadmap and stage gates: [`docs/ROADMAP.md`](docs/ROADMAP.md)
@@ -46,7 +46,7 @@ pnpm dev                      # web: http://localhost:5173  api: http://localhos
 - `apps/web`: React, Vite, React Router, TanStack Query, Tailwind CSS v4, shadcn/ui-ready (`components.json`, `cn` helper).
 - `apps/api`: NestJS modular monolith under `/api/v1`, Swagger at `/api/docs`, Prisma (PostgreSQL) for server-only data access.
 - `packages/shared-types`: public contracts. `packages/validation`: Zod schemas. Both are consumed as TypeScript source for now.
-- Database models and migrations start in S02.
+- Database models and migrations cover auth, question banks, immutable test snapshots, attempts, grading/audit and imports (Prisma/PostgreSQL).
 
 ## Troubleshooting
 

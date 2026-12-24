@@ -4,3 +4,4 @@ export * from './question-bank';
 export * from './markdown-import';
 export * from './test';
 export * from './attempt';
+export * from './grading';

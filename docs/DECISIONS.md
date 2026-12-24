@@ -12,7 +12,7 @@ Use one section per decision: `ADR-### — Title`, Status, Context, Decision, Co
 **Status:** Proposed. **Decision:** Deterministic Markdown parsing and manual grading are the MVP baseline; AI behind optional adapters. **Rationale:** Cost, predictability, privacy, and offline operability.
 
 ## Open ADRs
-Authentication transport (cookies vs token), email delivery, guest identity, exact import grammar, hosting, timeouts, data retention.
+Authentication transport (cookies vs token), email delivery, guest identity, exact import grammar, hosting, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
 
 ## ADR-004 — S01 toolchain choices
 **Status:** Proposed. **Context:** S01 needs a concrete, minimal scaffold. **Decision:** Node 22 LTS; pnpm 10; ESLint 9 flat config + Prettier; Vite + React 19 + Tailwind CSS v4; NestJS 11 + Swagger; Prisma 6 (`prisma-client-js`) with PostgreSQL 16 via Docker Compose; Vitest (web, validation), Jest/Supertest (api), Playwright (smoke, not yet in CI). Shared packages are consumed as TypeScript source (no build output) until the API needs them at runtime (S03). **Consequences:** Dependency versions are caret ranges chosen without network access and MUST be verified at first install; commit the generated lockfile. **Alternatives:** Prisma 7 (config model differs), compiled shared packages (extra build ordering).
@@ -43,3 +43,11 @@ Authentication transport (cookies vs token), email delivery, guest identity, exa
 - Published results are immutable. Score overrides require an audit reason and are blocked after release.
 **Consequences:** Teachers must finalize or release attempts explicitly under `MANUAL`; closing a test auto-submits in-progress attempts so grading/release cannot be blocked indefinitely.
 **Alternatives:** Client-side grading (rejected: tamperable), global `AFTER_ALL_GRADED` across versions (rejected: republishing would block old results), stripping diacritics for short answers (rejected: changes meaning in Vietnamese).
+
+## ADR-007 — Independent attempt expiration processing
+**Status:** Accepted.
+**Context:** Expired `IN_PROGRESS` attempts must transition and be graded without student re-entry or teacher closure, and must not block `AFTER_ALL_GRADED` indefinitely.
+**Decision:** The attempts module owns a lifecycle-managed periodic worker that scans expired attempts. A conditional `IN_PROGRESS` update is the claim; the transition to `SUBMITTED` and grading run in the same Prisma transaction. The worker uses the established 30-second grace period and stores `submittedAt = expiresAt`. Release checks serialize on the `TestVersion` row before counting pending states.
+**Consequences:** Every running API instance may poll, with duplicate work prevented by the conditional database update. No schema migration or scheduler dependency is required. Process-local overlap is suppressed, while PostgreSQL row updates protect across instances.
+Attempts with `expiresAt = null` are excluded from the expiration query and remain `IN_PROGRESS` until the student submits or the teacher closes the test; while the test remains open, they block `AFTER_ALL_GRADED` release. The timeout policy for these attempts remains part of the unresolved timeout Open Decision above.
+**Alternatives:** Student re-entry or teacher-close-only expiry (rejected: can deadlock release); excluding `IN_PROGRESS` from release checks (rejected: bypasses required grading); adding a scheduler dependency or external queue (rejected: unnecessary for the current modular monolith).

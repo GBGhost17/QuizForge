@@ -6,6 +6,7 @@
 export * from './auth';
 export * from './question-bank';
 export * from './markdown-import';
+export * from './grading';
 export * from './test';
 export * from './attempt';
 
