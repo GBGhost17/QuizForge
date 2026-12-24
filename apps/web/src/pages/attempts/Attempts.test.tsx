@@ -162,6 +162,7 @@ describe('Attempts Feature Integration (Stage S08: Student Attempt Engine)', () 
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -240,7 +241,32 @@ describe('Attempts Feature Integration (Stage S08: Student Attempt Engine)', () 
       expect(screen.getByText('1 + 1 bằng mấy?')).toBeTruthy();
       expect(screen.getAllByText('2').length).toBeGreaterThan(0);
       expect(screen.getByText('3')).toBeTruthy();
+      expect(screen.getByRole('timer', { name: 'Thời gian còn lại' })).toBeTruthy();
       expect(screen.getByText('Mục lục câu hỏi')).toBeTruthy();
+    });
+
+    it('auto-submits once when the countdown reaches zero', async () => {
+      const now = Date.now();
+      queryClient.setQueryData(['attempts', 'att-1'], {
+        ...mockAttemptDetail,
+        expiresAt: new Date(now - 1000).toISOString(),
+        serverTime: new Date(now).toISOString(),
+      });
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/take-test/att-1']}>
+            <Routes>
+              <Route path="/take-test/:attemptId" element={<TakeTestPage />} />
+              <Route path="/attempts/:attemptId/submitted" element={<AttemptSubmittedPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith('/attempts/att-1/submit'));
+      expect(apiClient.post).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText('Nộp bài thi thành công!')).toBeTruthy();
     });
 
     it('opens submit confirmation modal when Nộp bài is clicked', async () => {

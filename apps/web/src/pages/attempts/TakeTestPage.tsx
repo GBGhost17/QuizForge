@@ -19,6 +19,7 @@ import { Badge } from '../../components/ui/badge';
 import { Alert } from '../../components/ui/alert';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
+import { useAttemptCountdown } from '../../hooks/useAttemptCountdown';
 import type { QuestionType } from '@quizforge/shared-types';
 
 interface LocalAnswer {
@@ -30,7 +31,7 @@ export const TakeTestPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId: string }>();
   const navigate = useNavigate();
 
-  const { data: attempt, isLoading, error } = useAttemptDetail(attemptId);
+  const { data: attempt, isLoading, error, refetch: refetchAttempt } = useAttemptDetail(attemptId);
   const saveMutation = useSaveAnswers();
   const submitMutation = useSubmitAttempt();
 
@@ -115,40 +116,20 @@ export const TakeTestPage: React.FC = () => {
     [performSave],
   );
 
-  // Bộ đếm ngược thời gian (Server-authoritative timer)
-  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
+  const secondsRemaining = useAttemptCountdown(
+    attempt?.expiresAt ?? null,
+    attempt?.serverTime ?? null,
+  );
+  const autoSubmitStartedRef = useRef(false);
 
   useEffect(() => {
-    if (!attempt?.expiresAt) {
-      setSecondsRemaining(null);
-      return;
-    }
-
-    const expiresTime = new Date(attempt.expiresAt).getTime();
-    const serverTime = new Date(attempt.serverTime).getTime();
-    const clientNow = Date.now();
-    const serverClientOffset = serverTime - clientNow;
-
-    const calculateRemaining = () => {
-      const estimatedServerNow = Date.now() + serverClientOffset;
-      const diffMs = expiresTime - estimatedServerNow;
-      return Math.max(0, Math.floor(diffMs / 1000));
-    };
-
-    setSecondsRemaining(calculateRemaining());
-
-    const interval = setInterval(() => {
-      const remaining = calculateRemaining();
-      setSecondsRemaining(remaining);
-
-      if (remaining <= 0) {
-        clearInterval(interval);
-        handleForceSubmit();
-      }
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [attempt?.expiresAt, attempt?.serverTime, handleForceSubmit]);
+    if (secondsRemaining !== 0 || autoSubmitStartedRef.current) return;
+    autoSubmitStartedRef.current = true;
+    void (async () => {
+      await refetchAttempt();
+      await handleForceSubmit();
+    })();
+  }, [secondsRemaining, handleForceSubmit, refetchAttempt]);
 
   const handleAnswerChange = (snapshotId: string, update: Partial<LocalAnswer>) => {
     setLocalAnswers((prev) => {
@@ -257,18 +238,29 @@ export const TakeTestPage: React.FC = () => {
             {/* Countdown Timer */}
             {secondsRemaining !== null && (
               <div
+                role="timer"
+                aria-label={
+                  secondsRemaining === 0 ? 'Đã hết thời gian làm bài' : 'Thời gian còn lại'
+                }
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono font-bold text-sm sm:text-base border shadow-2xs transition-colors ${
-                  secondsRemaining < 60
-                    ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
-                    : secondsRemaining < 300
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-slate-100 text-slate-800 border-slate-200'
+                  secondsRemaining === 0
+                    ? 'bg-rose-100 text-rose-900 border-rose-300'
+                    : secondsRemaining < 60
+                      ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse'
+                      : secondsRemaining < 300
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-slate-100 text-slate-800 border-slate-200'
                 }`}
                 title="Thời gian làm bài còn lại"
               >
                 <Clock className="w-4 h-4" />
                 <span>{formatTimer(secondsRemaining)}</span>
               </div>
+            )}
+            {secondsRemaining !== null && secondsRemaining <= 60 && (
+              <span className="sr-only" aria-live="polite">
+                {secondsRemaining === 0 ? 'Đã hết thời gian làm bài.' : 'Còn dưới một phút.'}
+              </span>
             )}
 
             {/* Nộp bài button */}

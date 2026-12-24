@@ -163,7 +163,11 @@ function ResultQuestionCard({ question }: { question: ResultQuestion }) {
                       )}
                     </div>
                     {option.explanation && (
-                      <p className="mt-1 text-xs text-slate-500">{option.explanation}</p>
+                      <MarkdownMathPreview
+                        content={option.explanation}
+                        variant="compact"
+                        className="mt-1 text-xs text-slate-500"
+                      />
                     )}
                   </div>
                 </div>
@@ -185,14 +189,14 @@ function ResultQuestionCard({ question }: { question: ResultQuestion }) {
       {question.feedback && (
         <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
           <span className="font-semibold">Nhận xét: </span>
-          {question.feedback}
+          <MarkdownMathPreview content={question.feedback} variant="compact" />
         </div>
       )}
 
       {question.explanation && (
         <div className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">
           <span className="font-semibold text-slate-700">Giải thích: </span>
-          {question.explanation}
+          <MarkdownMathPreview content={question.explanation} variant="compact" />
         </div>
       )}
     </Card>
