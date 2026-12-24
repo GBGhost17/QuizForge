@@ -216,6 +216,8 @@ export class GradingService {
     tx: Prisma.TransactionClient,
     versionId: string,
   ): Promise<number> {
+    await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
+
     const pendingCount = await tx.attempt.count({
       where: {
         versionId,
@@ -458,16 +460,6 @@ export class GradingService {
       throw new ForbiddenException('Bạn không có quyền chấm điểm bài làm này');
     }
 
-    if (answer.attempt.status === 'RELEASED') {
-      throw new ConflictException('Không thể chỉnh sửa điểm sau khi kết quả đã được phát hành');
-    }
-
-    if (
-      !['SUBMITTED', 'AUTO_GRADED', 'PENDING_REVIEW', 'FINALIZED'].includes(answer.attempt.status)
-    ) {
-      throw new BadRequestException('Bài làm chưa ở trạng thái có thể chấm điểm');
-    }
-
     const snapshot = await this.prisma.testQuestionSnapshot.findUnique({
       where: { id: answer.snapshotId },
     });
@@ -480,27 +472,43 @@ export class GradingService {
       );
     }
 
-    const hasPreviousGrade = answer.grade != null;
-    const previousScore = answer.grade?.score ?? null;
-    const previousFeedback = answer.grade?.feedback ?? null;
     const nextFeedback = dto.feedback ?? null;
-    // Mọi chỉnh sửa trên điểm/nhận xét đã có đều cần lý do, kể cả chỉ đổi feedback.
-    const isScoreChanged =
-      hasPreviousGrade && Math.abs((previousScore ?? score) - score) > Number.EPSILON;
-    const isFeedbackChanged = hasPreviousGrade && nextFeedback !== previousFeedback;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${answer.attempt.versionId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${answer.attemptId} FOR UPDATE`;
 
-    if ((isScoreChanged || isFeedbackChanged) && !dto.reason?.trim()) {
-      throw new BadRequestException('Cần nhập lý do khi chỉnh sửa điểm hoặc nhận xét đã chấm');
-    }
+      const currentAttempt = await tx.attempt.findUnique({ where: { id: answer.attemptId } });
+      if (!currentAttempt) throw new NotFoundException('Không tìm thấy bài làm');
+      if (currentAttempt.status === 'RELEASED') {
+        throw new ConflictException('Không thể chỉnh sửa điểm sau khi kết quả đã được phát hành');
+      }
+      if (
+        !['SUBMITTED', 'AUTO_GRADED', 'PENDING_REVIEW', 'FINALIZED'].includes(currentAttempt.status)
+      ) {
+        throw new BadRequestException('Bài làm chưa ở trạng thái có thể chấm điểm');
+      }
 
-    // No-op trên bài đã chấm: không ghi audit, không đụng trạng thái/mốc finalizedAt, gradedAt.
-    // Chấm lần đầu (chưa có Grade) vẫn phải đi vào transaction để tạo điểm và audit.
-    const hasChanges = !hasPreviousGrade || isScoreChanged || isFeedbackChanged;
-    if (!hasChanges) {
-      return { success: true, score };
-    }
+      await tx.$queryRaw`SELECT id FROM "answers" WHERE id = ${answerId} FOR UPDATE`;
+      const currentAnswer = await tx.answer.findUnique({
+        where: { id: answerId },
+        include: { grade: true },
+      });
+      if (!currentAnswer) throw new NotFoundException('Không tìm thấy câu trả lời');
 
-    await this.prisma.$transaction(async (tx) => {
+      const hasPreviousGrade = currentAnswer.grade != null;
+      const previousScore = currentAnswer.grade?.score ?? null;
+      const previousFeedback = currentAnswer.grade?.feedback ?? null;
+      const isScoreChanged =
+        hasPreviousGrade && Math.abs((previousScore ?? score) - score) > Number.EPSILON;
+      const isFeedbackChanged = hasPreviousGrade && nextFeedback !== previousFeedback;
+      if ((isScoreChanged || isFeedbackChanged) && !dto.reason?.trim()) {
+        throw new BadRequestException('Cần nhập lý do khi chỉnh sửa điểm hoặc nhận xét đã chấm');
+      }
+
+      if (hasPreviousGrade && !isScoreChanged && !isFeedbackChanged) {
+        return { success: true, score };
+      }
+
       await tx.answer.update({
         where: { id: answerId },
         data: {
@@ -551,21 +559,24 @@ export class GradingService {
       // để điểm, trạng thái và mốc thời gian luôn nhất quán; phải finalize lại trước khi phát hành.
       // Trường hợp no-op đã return ở trên nên finalizedAt/gradedAt được giữ nguyên.
       const reopenUpdate =
-        answer.attempt.status === 'FINALIZED'
+        currentAttempt.status === 'FINALIZED'
           ? { status: 'PENDING_REVIEW' as const, finalizedAt: null }
           : {};
 
-      await tx.attempt.update({
-        where: { id: answer.attemptId },
+      const updatedAttempt = await tx.attempt.updateMany({
+        where: { id: answer.attemptId, status: { not: 'RELEASED' } },
         data: {
           score: totalScore,
           gradedAt: new Date(),
           ...reopenUpdate,
         },
       });
-    });
+      if (updatedAttempt.count !== 1) {
+        throw new ConflictException('Không thể chỉnh sửa điểm sau khi kết quả đã được phát hành');
+      }
 
-    return { success: true, score };
+      return { success: true, score };
+    });
   }
 
   // -------------------------------------------------------
@@ -597,63 +608,76 @@ export class GradingService {
       throw new ForbiddenException('Bài nộp không thuộc đề thi này');
     }
 
-    if (attempt.status === 'RELEASED' || attempt.status === 'FINALIZED') {
-      return {
-        attemptId,
-        status: attempt.status,
-        finalizedAt: (attempt.finalizedAt ?? new Date()).toISOString(),
-        releasedImmediately: attempt.status === 'RELEASED',
-      };
-    }
-
-    if (!['PENDING_REVIEW', 'AUTO_GRADED'].includes(attempt.status)) {
-      throw new BadRequestException(
-        'Chỉ có thể finalize bài làm đang ở trạng thái PENDING_REVIEW hoặc AUTO_GRADED',
-      );
-    }
-
-    if (
-      attempt.answers.length < attempt.version.questionSnapshots.length ||
-      attempt.answers.some((answer) => answer.score === null)
-    ) {
-      throw new BadRequestException('Còn câu hỏi chưa được chấm điểm, không thể finalize');
-    }
-
-    const now = new Date();
-    let finalStatus: AttemptStatus = 'FINALIZED';
-    let releasedImmediately = false;
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.attempt.update({
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${attempt.versionId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
+      const currentAttempt = await tx.attempt.findUnique({
         where: { id: attemptId },
-        data: { status: 'FINALIZED', finalizedAt: now },
+        include: {
+          answers: { select: { score: true } },
+          version: { include: { questionSnapshots: { select: { id: true } } } },
+        },
       });
-
-      if (attempt.version.releaseMode === 'ON_FINALIZATION') {
-        await tx.attempt.update({
-          where: { id: attemptId },
-          data: { status: 'RELEASED', releasedAt: now },
-        });
-        finalStatus = 'RELEASED';
-        releasedImmediately = true;
-        return;
+      if (!currentAttempt) throw new NotFoundException('Không tìm thấy bài nộp');
+      if (currentAttempt.version.testId !== testId) {
+        throw new ForbiddenException('Bài nộp không thuộc đề thi này');
+      }
+      if (currentAttempt.status === 'RELEASED' || currentAttempt.status === 'FINALIZED') {
+        return {
+          attemptId,
+          status: currentAttempt.status,
+          finalizedAt: (currentAttempt.finalizedAt ?? new Date()).toISOString(),
+          releasedImmediately: currentAttempt.status === 'RELEASED',
+        };
+      }
+      if (!['PENDING_REVIEW', 'AUTO_GRADED'].includes(currentAttempt.status)) {
+        throw new BadRequestException(
+          'Chỉ có thể finalize bài làm đang ở trạng thái PENDING_REVIEW hoặc AUTO_GRADED',
+        );
+      }
+      if (
+        currentAttempt.answers.length < currentAttempt.version.questionSnapshots.length ||
+        currentAttempt.answers.some((answer) => answer.score === null)
+      ) {
+        throw new BadRequestException('Còn câu hỏi chưa được chấm điểm, không thể finalize');
       }
 
-      if (attempt.version.releaseMode === 'AFTER_ALL_GRADED') {
-        const releasedCount = await this.checkAndReleaseAllFinalized(tx, attempt.versionId);
+      const now = new Date();
+      const finalized = await tx.attempt.updateMany({
+        where: { id: attemptId, status: { in: ['PENDING_REVIEW', 'AUTO_GRADED'] } },
+        data: { status: 'FINALIZED', finalizedAt: now },
+      });
+      if (finalized.count !== 1) {
+        throw new ConflictException('Bài làm đã thay đổi trạng thái trong khi finalize');
+      }
+
+      let finalStatus: AttemptStatus = 'FINALIZED';
+      let releasedImmediately = false;
+      if (currentAttempt.version.releaseMode === 'ON_FINALIZATION') {
+        const released = await tx.attempt.updateMany({
+          where: { id: attemptId, status: 'FINALIZED' },
+          data: { status: 'RELEASED', releasedAt: now },
+        });
+        if (released.count !== 1) {
+          throw new ConflictException('Bài làm đã thay đổi trạng thái trong khi finalize');
+        }
+        finalStatus = 'RELEASED';
+        releasedImmediately = true;
+      } else if (currentAttempt.version.releaseMode === 'AFTER_ALL_GRADED') {
+        const releasedCount = await this.checkAndReleaseAllFinalized(tx, currentAttempt.versionId);
         if (releasedCount > 0) {
           finalStatus = 'RELEASED';
           releasedImmediately = true;
         }
       }
-    });
 
-    return {
-      attemptId,
-      status: finalStatus,
-      finalizedAt: now.toISOString(),
-      releasedImmediately,
-    };
+      return {
+        attemptId,
+        status: finalStatus,
+        finalizedAt: now.toISOString(),
+        releasedImmediately,
+      };
+    });
   }
 
   // -------------------------------------------------------

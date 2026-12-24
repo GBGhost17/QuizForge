@@ -23,11 +23,13 @@ describe('GradingService', () => {
     testQuestionSnapshot: { findUnique: jest.fn() },
     grade: { upsert: jest.fn() },
     gradingAudit: { create: jest.fn() },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.$transaction.mockImplementation(
       async (callback: (tx: typeof mockPrisma) => Promise<unknown>) => callback(mockPrisma),
     );
@@ -135,8 +137,14 @@ describe('GradingService', () => {
         grade,
         attempt: {
           status,
+          versionId: 'version-1',
           version: { test: { authorId: 'teacher-1' } },
         },
+      });
+      mockPrisma.attempt.findUnique.mockResolvedValue({
+        id: 'attempt-1',
+        versionId: 'version-1',
+        status,
       });
       mockPrisma.testQuestionSnapshot.findUnique.mockResolvedValue({
         id: 'snapshot-1',
@@ -155,6 +163,15 @@ describe('GradingService', () => {
           status: 'RELEASED',
           version: { test: { authorId: 'teacher-1' } },
         },
+      });
+      mockPrisma.testQuestionSnapshot.findUnique.mockResolvedValue({
+        id: 'snapshot-1',
+        points: 10,
+      });
+      mockPrisma.attempt.findUnique.mockResolvedValue({
+        id: 'attempt-1',
+        versionId: 'version-1',
+        status: 'RELEASED',
       });
 
       await expect(service.gradeAnswer('teacher-1', 'answer-1', { score: 5 })).rejects.toThrow(
@@ -195,8 +212,9 @@ describe('GradingService', () => {
       });
 
       expect(result.score).toBe(9);
-      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: expect.objectContaining({ status: { not: 'RELEASED' } }) as unknown,
           data: expect.objectContaining({
             status: 'PENDING_REVIEW',
             finalizedAt: null,
@@ -224,11 +242,11 @@ describe('GradingService', () => {
       });
 
       expect(result).toEqual({ success: true, score: 8 });
-      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
       expect(mockPrisma.answer.update).not.toHaveBeenCalled();
       expect(mockPrisma.grade.upsert).not.toHaveBeenCalled();
       expect(mockPrisma.gradingAudit.create).not.toHaveBeenCalled();
-      expect(mockPrisma.attempt.update).not.toHaveBeenCalled();
+      expect(mockPrisma.attempt.updateMany).not.toHaveBeenCalled();
     });
 
     it('requires a reason for a feedback-only edit on a finalized attempt', async () => {
@@ -237,7 +255,7 @@ describe('GradingService', () => {
       await expect(
         service.gradeAnswer('teacher-1', 'answer-1', { score: 8, feedback: 'Mới' }),
       ).rejects.toThrow(BadRequestException);
-      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+      expect(mockPrisma.$transaction).toHaveBeenCalled();
     });
 
     it('reopens a finalized attempt and audits a feedback-only edit with a reason', async () => {
@@ -249,7 +267,7 @@ describe('GradingService', () => {
         reason: 'Sửa nhận xét',
       });
 
-      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             status: 'PENDING_REVIEW',
@@ -280,7 +298,7 @@ describe('GradingService', () => {
         reason: 'Chấm lại toàn bộ',
       });
 
-      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             status: 'PENDING_REVIEW',
@@ -316,6 +334,7 @@ describe('GradingService', () => {
           questionSnapshots: [{ id: 'snapshot-1' }],
         },
       });
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
 
       await expect(service.finalizeAttempt('teacher-1', 'test-1', 'attempt-1')).rejects.toThrow(
         BadRequestException,
@@ -335,13 +354,13 @@ describe('GradingService', () => {
           questionSnapshots: [{ id: 'snapshot-1' }],
         },
       });
-      mockPrisma.attempt.update.mockResolvedValue({});
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await service.finalizeAttempt('teacher-1', 'test-1', 'attempt-1');
 
       expect(result.status).toBe('RELEASED');
       expect(result.releasedImmediately).toBe(true);
-      expect(mockPrisma.attempt.update).toHaveBeenCalledWith(
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ status: 'RELEASED' }) as unknown,
         }),

@@ -83,6 +83,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     type?: 'SINGLE_CHOICE' | 'ESSAY';
     points?: number;
     passScore?: number;
+    timeLimitMinutes?: number;
   }): Promise<TestFixture> => {
     const type = options.type ?? 'SINGLE_CHOICE';
     const bank = await prisma.questionBank.create({
@@ -115,6 +116,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
       title: `S09 Test ${runId}`,
       releaseMode: options.releaseMode,
       passScore: options.passScore,
+      timeLimitMinutes: options.timeLimitMinutes,
     });
     await tests.addQuestion(teacherId, test.id, {
       questionId: question.id,
@@ -327,6 +329,295 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     expect(secondReleased.status).toBe('RELEASED');
     expect((await grading.getResultDetail(studentId, first.id)).score).toBe(10);
     expect((await grading.getResultDetail(otherId, second.id)).score).toBe(7);
+  });
+
+  it('expires an abandoned timed attempt, grades it once, and releases AFTER_ALL_GRADED results', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'AFTER_ALL_GRADED',
+      timeLimitMinutes: 1,
+    });
+    const first = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const abandoned = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    await attempts.saveAnswers(studentId, first.id, {
+      answers: [
+        {
+          snapshotId: first.questions[0]?.snapshotId ?? fixture.snapshotId,
+          selectedOptionIds: fixture.correctOptionId ? [fixture.correctOptionId] : undefined,
+        },
+      ],
+    });
+    await attempts.submitAttempt(studentId, first.id);
+    const deadline = new Date(Date.now() - 60_000);
+    await prisma.attempt.update({ where: { id: abandoned.id }, data: { expiresAt: deadline } });
+    const beforeExpiration = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
+    expect(beforeExpiration.status).toBe('FINALIZED');
+
+    await attempts.processExpiredAttempts();
+    await attempts.processExpiredAttempts();
+
+    const firstStored = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
+    const expiredStored = await prisma.attempt.findUniqueOrThrow({ where: { id: abandoned.id } });
+    expect(firstStored.status).toBe('RELEASED');
+    expect(expiredStored.status).toBe('RELEASED');
+    expect(expiredStored.submittedAt).toEqual(deadline);
+    expect(await prisma.grade.count({ where: { answer: { attemptId: abandoned.id } } })).toBe(1);
+  });
+
+  it('keeps expired essays pending review until every attempt is graded and finalized', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'AFTER_ALL_GRADED',
+      type: 'ESSAY',
+      timeLimitMinutes: 1,
+    });
+    const first = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const second = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    const deadline = new Date(Date.now() - 60_000);
+    await prisma.attempt.updateMany({
+      where: { id: { in: [first.id, second.id] } },
+      data: { expiresAt: deadline },
+    });
+
+    await attempts.processExpiredAttempts();
+    const pending = await prisma.attempt.findMany({
+      where: { id: { in: [first.id, second.id] } },
+      orderBy: { id: 'asc' },
+    });
+    expect(pending.map((attempt) => attempt.status)).toEqual(['PENDING_REVIEW', 'PENDING_REVIEW']);
+    expect(pending.every((attempt) => attempt.submittedAt?.getTime() === deadline.getTime())).toBe(
+      true,
+    );
+
+    const answers = await prisma.answer.findMany({
+      where: { attemptId: { in: [first.id, second.id] } },
+    });
+    for (const answer of answers) {
+      await grading.gradeAnswer(teacherId, answer.id, { score: 8 });
+    }
+    await grading.finalizeAttempt(teacherId, fixture.testId, first.id);
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } })).status).toBe(
+      'FINALIZED',
+    );
+    await grading.finalizeAttempt(teacherId, fixture.testId, second.id);
+
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } })).status).toBe(
+      'RELEASED',
+    );
+    expect((await prisma.attempt.findUniqueOrThrow({ where: { id: second.id } })).status).toBe(
+      'RELEASED',
+    );
+  });
+
+  it('safely processes multiple expired attempts when workers overlap and preserves ON_FINALIZATION', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'ON_FINALIZATION',
+      timeLimitMinutes: 1,
+    });
+    const first = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const second = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    const deadline = new Date(Date.now() - 60_000);
+    await prisma.attempt.updateMany({
+      where: { id: { in: [first.id, second.id] } },
+      data: { expiresAt: deadline },
+    });
+
+    await Promise.all([attempts.processExpiredAttempts(), attempts.processExpiredAttempts()]);
+
+    await attempts.processExpiredAttempts();
+    const stored = await prisma.attempt.findMany({ where: { id: { in: [first.id, second.id] } } });
+    expect(stored.every((attempt) => attempt.status === 'RELEASED')).toBe(true);
+    expect(stored.every((attempt) => attempt.submittedAt?.getTime() === deadline.getTime())).toBe(
+      true,
+    );
+    for (const attempt of stored) {
+      expect(await prisma.grade.count({ where: { answer: { attemptId: attempt.id } } })).toBe(1);
+    }
+  });
+
+  it('rejects autosave racing an expired-attempt claim without persisting the late answer', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'MANUAL',
+      timeLimitMinutes: 1,
+    });
+    const attempt = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const deadline = new Date(Date.now() - 60_000);
+    await prisma.attempt.update({ where: { id: attempt.id }, data: { expiresAt: deadline } });
+
+    const [saveResult] = await Promise.allSettled([
+      attempts.saveAnswers(studentId, attempt.id, {
+        answers: [
+          {
+            snapshotId: fixture.snapshotId,
+            selectedOptionIds: fixture.correctOptionId ? [fixture.correctOptionId] : undefined,
+            textAnswer: 'late autosave',
+          },
+        ],
+      }),
+      attempts.processExpiredAttempts(),
+    ]);
+
+    expect(saveResult?.status).toBe('rejected');
+    await attempts.processExpiredAttempts();
+    const stored = await prisma.attempt.findUniqueOrThrow({ where: { id: attempt.id } });
+    const answer = await prisma.answer.findFirstOrThrow({ where: { attemptId: attempt.id } });
+    expect(stored.status).toBe('FINALIZED');
+    expect(stored.submittedAt).toEqual(deadline);
+    expect(answer.textAnswer).not.toBe('late autosave');
+    expect(answer.selectedOptionIds).toBeNull();
+  });
+
+  it('keeps manual release and a concurrent grade edit mutually consistent', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
+    const answer = await prisma.answer.findFirstOrThrow({ where: { attemptId: submission.id } });
+    await grading.gradeAnswer(teacherId, answer.id, { score: 8 });
+    await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
+
+    const [editResult, releaseResult] = await Promise.allSettled([
+      grading.gradeAnswer(teacherId, answer.id, {
+        score: 9,
+        reason: 'Concurrent review',
+      }),
+      grading.releaseResults(teacherId, fixture.testId, { attemptIds: [submission.id] }),
+    ]);
+
+    const stored = await prisma.attempt.findUniqueOrThrow({ where: { id: submission.id } });
+    const storedAnswer = await prisma.answer.findUniqueOrThrow({ where: { id: answer.id } });
+    if (stored.status === 'RELEASED') {
+      expect(editResult.status).toBe('rejected');
+      expect(storedAnswer.score).toBe(8);
+      expect(releaseResult.status).toBe('fulfilled');
+    } else {
+      expect(stored.status).toBe('PENDING_REVIEW');
+      expect(editResult.status).toBe('fulfilled');
+      expect(storedAnswer.score).toBe(9);
+      expect(releaseResult).toMatchObject({ status: 'fulfilled', value: { releasedCount: 0 } });
+    }
+  });
+
+  it('serializes concurrent finalization before AFTER_ALL_GRADED release', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'AFTER_ALL_GRADED',
+      type: 'ESSAY',
+    });
+    const first = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai A');
+    const second = await startAndSubmit(otherId, fixture.joinCode, undefined, 'Bai B');
+    const answers = await prisma.answer.findMany({
+      where: { attemptId: { in: [first.id, second.id] } },
+    });
+    for (const answer of answers) {
+      await grading.gradeAnswer(teacherId, answer.id, { score: 8 });
+    }
+
+    await Promise.all([
+      grading.finalizeAttempt(teacherId, fixture.testId, first.id),
+      grading.finalizeAttempt(teacherId, fixture.testId, second.id),
+    ]);
+
+    const finalized = await prisma.attempt.findMany({
+      where: { id: { in: [first.id, second.id] } },
+    });
+    expect(finalized.every((attempt) => attempt.status === 'RELEASED')).toBe(true);
+    expect(finalized.every((attempt) => attempt.releasedAt !== null)).toBe(true);
+  });
+
+  it('serializes a grade edit against the final AFTER_ALL_GRADED release decision', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'AFTER_ALL_GRADED',
+      type: 'ESSAY',
+    });
+    const first = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai A');
+    const second = await startAndSubmit(otherId, fixture.joinCode, undefined, 'Bai B');
+    const answers = await prisma.answer.findMany({
+      where: { attemptId: { in: [first.id, second.id] } },
+    });
+    const firstAnswer = answers.find((answer) => answer.attemptId === first.id);
+    const secondAnswer = answers.find((answer) => answer.attemptId === second.id);
+    if (!firstAnswer || !secondAnswer) throw new Error('Both essay answers must exist');
+
+    await grading.gradeAnswer(teacherId, firstAnswer.id, { score: 8 });
+    await grading.gradeAnswer(teacherId, secondAnswer.id, { score: 8 });
+    await grading.finalizeAttempt(teacherId, fixture.testId, first.id);
+
+    const [editResult, finalizeResult] = await Promise.allSettled([
+      grading.gradeAnswer(teacherId, firstAnswer.id, {
+        score: 9,
+        reason: 'Concurrent review before release',
+      }),
+      grading.finalizeAttempt(teacherId, fixture.testId, second.id),
+    ]);
+
+    const storedFirst = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
+    const storedSecond = await prisma.attempt.findUniqueOrThrow({ where: { id: second.id } });
+    if (storedFirst.status === 'RELEASED') {
+      expect(editResult.status).toBe('rejected');
+      expect(finalizeResult.status).toBe('fulfilled');
+      expect(storedSecond.status).toBe('RELEASED');
+      expect((await prisma.answer.findUniqueOrThrow({ where: { id: firstAnswer.id } })).score).toBe(
+        8,
+      );
+    } else {
+      expect(storedFirst.status).toBe('PENDING_REVIEW');
+      expect(storedSecond.status).toBe('FINALIZED');
+      expect(editResult.status).toBe('fulfilled');
+      expect(finalizeResult.status).toBe('fulfilled');
+      expect((await prisma.answer.findUniqueOrThrow({ where: { id: firstAnswer.id } })).score).toBe(
+        9,
+      );
+    }
+  });
+
+  it('does not expire null-deadline attempts and keeps them blocking AFTER_ALL_GRADED', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'AFTER_ALL_GRADED' });
+    const open = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    const submitted = await startAndSubmit(studentId, fixture.joinCode, fixture.correctOptionId);
+    expect(open.expiresAt).toBeNull();
+
+    await attempts.processExpiredAttempts();
+
+    const submittedStored = await prisma.attempt.findUniqueOrThrow({ where: { id: submitted.id } });
+    const openStored = await prisma.attempt.findUniqueOrThrow({ where: { id: open.id } });
+    expect(submittedStored.status).toBe('FINALIZED');
+    expect(openStored.status).toBe('IN_PROGRESS');
+    expect(openStored.expiresAt).toBeNull();
+    expect(openStored.submittedAt).toBeNull();
+  });
+
+  it('isolates a failed expiration claim and cools down the failing attempt', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'ON_FINALIZATION',
+      timeLimitMinutes: 1,
+    });
+    const first = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const second = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    const deadline = new Date(Date.now() - 60_000);
+    await prisma.attempt.updateMany({
+      where: { id: { in: [first.id, second.id] } },
+      data: { expiresAt: deadline },
+    });
+
+    const attemptGradingService = (attempts as unknown as { gradingService: GradingService })
+      .gradingService;
+    const originalGrade = attemptGradingService.gradeSubmittedAttempt.bind(attemptGradingService);
+    const gradeSpy = jest
+      .spyOn(attemptGradingService, 'gradeSubmittedAttempt')
+      .mockImplementation((tx, attemptId) => {
+        if (attemptId === first.id) throw new Error('simulated grading failure');
+        return originalGrade(tx, attemptId);
+      });
+    let gradeCallCount = 0;
+    try {
+      await expect(attempts.processExpiredAttempts()).resolves.toBe(1);
+      await expect(attempts.processExpiredAttempts()).resolves.toBe(0);
+      gradeCallCount = gradeSpy.mock.calls.length;
+    } finally {
+      gradeSpy.mockRestore();
+    }
+
+    const stored = await prisma.attempt.findMany({ where: { id: { in: [first.id, second.id] } } });
+    const byId = new Map(stored.map((attempt) => [attempt.id, attempt]));
+    expect(byId.get(first.id)?.status).toBe('IN_PROGRESS');
+    expect(byId.get(second.id)?.status).toBe('RELEASED');
+    expect(gradeCallCount).toBe(2);
   });
 
   it('rejects cross-user access and blocks grading after release', async () => {

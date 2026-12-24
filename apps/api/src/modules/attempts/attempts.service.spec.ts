@@ -51,11 +51,14 @@ describe('AttemptsService', () => {
     testSession: {
       findFirst: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     attempt: {
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       count: jest.fn(),
     },
     attemptQuestionOrder: {
@@ -137,6 +140,24 @@ describe('AttemptsService', () => {
       expect(preview.canAttempt).toBe(false);
       expect(preview.usedAttempts).toBe(2);
       expect(preview.reason).toBeDefined();
+    });
+  });
+
+  describe('startOrResumeAttempt', () => {
+    it('reuses an active attempt found after acquiring the version lock', async () => {
+      mockPrisma.testSession.findFirst.mockResolvedValue(mockSession);
+      mockPrisma.attempt.findFirst.mockResolvedValue({ id: 'att-active' });
+      const detail = jest.spyOn(service, 'getAttemptDetail').mockResolvedValue({} as never);
+
+      await service.startOrResumeAttempt('user-1', 'ABC123');
+
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.attempt.findFirst).toHaveBeenCalledWith({
+        where: { versionId: 'ver-1', userId: 'user-1', status: 'IN_PROGRESS' },
+        select: { id: true },
+      });
+      expect(mockPrisma.attempt.create).not.toHaveBeenCalled();
+      expect(detail).toHaveBeenCalledWith('user-1', 'att-active');
     });
   });
 
@@ -269,6 +290,24 @@ describe('AttemptsService', () => {
         }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('rejects an expired attempt before any answer upsert', async () => {
+      mockPrisma.attempt.findUnique.mockResolvedValue({
+        id: 'att-1',
+        userId: 'user-1',
+        status: 'IN_PROGRESS',
+        expiresAt: new Date(Date.now() - 60_000),
+      });
+
+      await expect(
+        service.saveAnswers('user-1', 'att-1', {
+          answers: [{ snapshotId: 'snap-1', textAnswer: 'late answer' }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.answer.upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('submitAttempt (Submit-once Semantics)', () => {
@@ -279,15 +318,11 @@ describe('AttemptsService', () => {
         status: 'IN_PROGRESS',
       });
 
-      mockPrisma.attempt.update.mockResolvedValue({
-        id: 'att-1',
-        status: 'SUBMITTED',
-        submittedAt: new Date(),
-      });
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
 
       const res = await service.submitAttempt('user-1', 'att-1');
       expect(res.status).toBe('FINALIZED');
-      expect(mockPrisma.attempt.update).toHaveBeenCalled();
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalled();
     });
 
     it('rejects duplicate submission', async () => {
@@ -298,6 +333,73 @@ describe('AttemptsService', () => {
       });
 
       await expect(service.submitAttempt('user-1', 'att-1')).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('processExpiredAttempts', () => {
+    it('grades only attempts won by the conditional expiration update', async () => {
+      const expiresAt = new Date('2026-11-11T20:30:00Z');
+      mockPrisma.attempt.findMany.mockResolvedValue([
+        { id: 'expired-1', expiresAt, versionId: 'ver-1' },
+      ]);
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
+
+      const processed = await service.processExpiredAttempts(new Date('2026-11-11T20:31:00Z'));
+
+      expect(processed).toBe(1);
+      expect(mockPrisma.attempt.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'expired-1',
+          status: 'IN_PROGRESS',
+          expiresAt: { lte: new Date('2026-11-11T20:30:30Z') },
+        },
+        data: { status: 'SUBMITTED', submittedAt: expiresAt },
+      });
+    });
+
+    it('does not grade an attempt claimed by another worker', async () => {
+      mockPrisma.attempt.findMany.mockResolvedValue([
+        { id: 'expired-1', expiresAt: new Date('2026-11-11T20:30:00Z'), versionId: 'ver-1' },
+      ]);
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 0 });
+
+      const processed = await service.processExpiredAttempts(new Date('2026-11-11T20:31:00Z'));
+
+      expect(processed).toBe(0);
+      const gradingService = jest.mocked(service['gradingService']);
+      expect(gradingService.gradeSubmittedAttempt).not.toHaveBeenCalled();
+    });
+
+    it('continues past a failed attempt and temporarily skips that attempt on the next batch', async () => {
+      const now = new Date('2026-11-11T20:31:00Z');
+      mockPrisma.attempt.findMany.mockResolvedValue([
+        { id: 'poison-1', expiresAt: new Date('2026-11-11T20:30:00Z'), versionId: 'ver-1' },
+        { id: 'healthy-1', expiresAt: new Date('2026-11-11T20:29:00Z'), versionId: 'ver-1' },
+      ]);
+      mockPrisma.attempt.updateMany.mockResolvedValue({ count: 1 });
+      const gradingService = jest.mocked(service['gradingService']);
+      gradingService.gradeSubmittedAttempt
+        .mockRejectedValueOnce(new Error('transient grading failure'))
+        .mockResolvedValueOnce({
+          status: 'FINALIZED',
+          score: 0,
+          needsManualReview: false,
+        })
+        .mockResolvedValueOnce({
+          status: 'FINALIZED',
+          score: 0,
+          needsManualReview: false,
+        });
+
+      await expect(service.processExpiredAttempts(now)).resolves.toBe(1);
+      expect(gradingService.gradeSubmittedAttempt).toHaveBeenCalledTimes(2);
+
+      await expect(service.processExpiredAttempts(now)).resolves.toBe(1);
+      expect(gradingService.gradeSubmittedAttempt).toHaveBeenCalledTimes(3);
+      expect(gradingService.gradeSubmittedAttempt).toHaveBeenLastCalledWith(
+        mockPrisma,
+        'healthy-1',
+      );
     });
   });
 });

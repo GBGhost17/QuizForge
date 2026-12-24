@@ -865,6 +865,11 @@ export class TestsService {
         },
       });
 
+      const orderedVersionIds = [...versionIds].sort();
+      for (const versionId of orderedVersionIds) {
+        await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
+      }
+
       const inProgressAttempts = await tx.attempt.findMany({
         where: {
           versionId: { in: versionIds },
@@ -874,19 +879,14 @@ export class TestsService {
       });
 
       if (inProgressAttempts.length > 0) {
-        await tx.attempt.updateMany({
-          where: {
-            id: { in: inProgressAttempts.map((attempt) => attempt.id) },
-            status: 'IN_PROGRESS',
-          },
-          data: {
-            status: 'SUBMITTED',
-            submittedAt: now,
-          },
-        });
-
         for (const attempt of inProgressAttempts) {
-          await this.gradingService.gradeSubmittedAttempt(tx, attempt.id);
+          const submitted = await tx.attempt.updateMany({
+            where: { id: attempt.id, status: 'IN_PROGRESS' },
+            data: { status: 'SUBMITTED', submittedAt: now },
+          });
+          if (submitted.count > 0) {
+            await this.gradingService.gradeSubmittedAttempt(tx, attempt.id);
+          }
         }
       }
     });

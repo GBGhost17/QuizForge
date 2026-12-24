@@ -80,6 +80,7 @@ describe('TestsService', () => {
   };
 
   const mockPrisma = {
+    $queryRaw: jest.fn(),
     test: {
       create: jest.fn().mockResolvedValue(mockTest),
       count: jest.fn().mockResolvedValue(1),
@@ -434,6 +435,7 @@ describe('TestsService', () => {
         status: 'PUBLISHED',
       });
       mockPrisma.attempt.findMany.mockResolvedValueOnce([{ id: 'attempt-1' }]);
+      mockPrisma.attempt.updateMany.mockResolvedValueOnce({ count: 1 });
 
       await service.close('user-1', 'test-1');
 
