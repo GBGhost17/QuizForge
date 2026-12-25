@@ -25,17 +25,15 @@ function isPlaceholderSecret(secret: string): boolean {
   );
 }
 
-export const EnvSchema = z
+const nodeEnvSchema = z
+  .enum(['development', 'test', 'production'], {
+    errorMap: () => ({ message: 'must be development, test or production' }),
+  })
+  .default('development');
+
+export const JwtEnvSchema = z
   .object({
-    NODE_ENV: z
-      .enum(['development', 'test', 'production'], {
-        errorMap: () => ({ message: 'must be development, test or production' }),
-      })
-      .default('development'),
-    API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
-    FRONTEND_URL: z.string().optional(),
-    DATABASE_URL: z.string().min(1).optional(),
+    NODE_ENV: nodeEnvSchema,
     JWT_SECRET: z.string().min(1, 'must not be empty').optional(),
   })
   .superRefine((env, ctx) => {
@@ -63,6 +61,18 @@ export const EnvSchema = z
         message: 'must not be a placeholder or development secret in production',
       });
     }
+  });
+
+export const EnvSchema = JwtEnvSchema.and(
+  z.object({
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
+    FRONTEND_URL: z.string().optional(),
+    DATABASE_URL: z.string().min(1).optional(),
+  }),
+)
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
 
     const origins = env.CORS_ORIGIN?.split(',').map((origin) =>
       parseProductionOrigin(origin.trim()),

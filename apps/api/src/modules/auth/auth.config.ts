@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { EnvSchema, formatEnvIssues } from '../../config/env';
+import { JwtEnvSchema, formatEnvIssues } from '../../config/env';
 import {
   DEFAULT_JWT_ACCESS_EXPIRES_IN,
   DEFAULT_JWT_REFRESH_EXPIRES_IN,
@@ -26,7 +26,7 @@ export function createAuthConfig(configService: ConfigService): AuthConfig {
   const configuredSecret = configService.get<string>('JWT_SECRET');
   const candidateSecret = configuredSecret ?? (isProduction ? undefined : DEV_JWT_SECRET);
 
-  const parsed = EnvSchema.safeParse({ NODE_ENV: nodeEnv, JWT_SECRET: candidateSecret });
+  const parsed = JwtEnvSchema.safeParse({ NODE_ENV: nodeEnv, JWT_SECRET: candidateSecret });
   if (!parsed.success) {
     throw new Error(`Invalid JWT configuration: ${formatEnvIssues(parsed.error)}`);
   }
