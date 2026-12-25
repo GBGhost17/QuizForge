@@ -1,6 +1,6 @@
 # QuizForge — Project Overview
 
-> Status: Planning / repository bootstrap. Version: 1.0. This document is the entry point for human contributors and coding agents.
+> Status: S10 MVP baseline includes attempt history, grading and result release, and Chromium smoke and golden-path tests in CI. Version: 1.0. This document is the entry point for human contributors and coding agents.
 
 ## Vision
 QuizForge is a responsive, accessible, full-stack assessment platform for teachers, students, and independent learners. Users can author questions manually or import a documented Markdown format; assemble reusable tests; distribute them through links, codes, and eventually QR codes; take assessments; grade answers; and inspect progress and analytics. Live synchronized quiz rooms and AI assistance are phased additions.
