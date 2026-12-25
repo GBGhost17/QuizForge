@@ -16,6 +16,7 @@ Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên pro
 | --- | --- | --- |
 | `NODE_ENV` | Đặt `production` | Chấp nhận `development`, `test`, `production`; mặc định `development`. |
 | `API_PORT` | Tuỳ chọn | Số nguyên từ 1 đến 65535; mặc định `3000`. |
+| `TRUST_PROXY` | Tuỳ chọn | Mặc định `false` (bỏ qua `X-Forwarded-For`). Nếu chạy sau proxy, chỉ liệt kê các IP proxy tin cậy, phân cách bằng dấu phẩy. Không chấp nhận `true`, số hop hoặc CIDR. |
 | `CORS_ORIGIN` | Bắt buộc trong production | Danh sách origin HTTPS duy nhất, phân cách bằng dấu phẩy; không chấp nhận mục trống, wildcard, host loopback, thông tin đăng nhập, path, query hay fragment. Ngoài production mặc định `http://localhost:5173`. |
 | `DATABASE_URL` | Cần cho Prisma và migrations | Dùng tài khoản DB riêng cho app. Schema startup cho phép thiếu và chỉ kiểm tra chuỗi không rỗng nếu có. |
 | `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
@@ -82,8 +83,9 @@ server {
 ```
 
 - Bật HTTPS bắt buộc; set `HSTS`.
-- API chưa có rate limit ở tầng ứng dụng. Cấu hình rate limit ở nginx/gateway cho `/api/v1/auth/*` (đặc biệt login, register, forgot-password và reset-password); ví dụ proxy trên chưa bật giới hạn này.
-- API dùng logger mặc định của NestJS. Các cảnh báo hết hạn bài làm có payload JSON (`event`, `errorType`, và `attemptId` khi có), nhưng không có logging JSON toàn cục, access log theo request hoặc middleware cấp/truyền request ID. Nếu bật access log ở proxy, chỉ ghi metadata đã lọc; không ghi query string, body hoặc thông tin xác thực.
+- Chỉ đặt `TRUST_PROXY` khi API chỉ nhận lưu lượng qua proxy tin cậy. Proxy biên phải ghi đè `X-Forwarded-For` bằng IP kết nối thực (ví dụ `proxy_set_header X-Forwarded-For $remote_addr;` cho một tầng nginx). Nếu không bật, các client dùng chung IP proxy sẽ dùng chung hạn mức.
+- API giới hạn theo IP mỗi 60 giây: 20 request cho `/api/v1/auth/*` (gồm login, register, forgot-password, reset-password và refresh), 120 cho các route `/api/v1/*` khác. Liveness và readiness được miễn. Khi vượt hạn mức, API trả `429` và `Retry-After` (giây). Mỗi nhóm giữ tối đa 5.000 IP trong bộ nhớ, loại mục cũ nhất khi đầy. Bộ đếm không chia sẻ giữa các instance; khi mở rộng ngang, dùng giới hạn chung ở gateway hoặc bộ đếm Redis dùng chung.
+- API trả `X-Request-Id`: dùng ID hợp lệ từ client (8–128 ký tự ASCII chữ, số, `.`, `_`, `-`) hoặc tạo UUID. Mỗi response hoàn tất có một dòng JSON access log với `event`, `timestamp`, `requestId`, `method`, `path` (mẫu route, không có query; `[unmatched]` nếu chưa khớp route), `statusCode`, `durationMs` và UUID `userId` nếu có. Không ghi body, header xác thực/cookie, email, token hay nội dung bài làm. Nếu bật log ở proxy, áp dụng cùng quy tắc lọc.
 
 ## 6. Checklist trước khi lên production
 
