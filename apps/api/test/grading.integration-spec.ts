@@ -204,7 +204,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, 'Bai tu luan');
     expect(submission.status).toBe('PENDING_REVIEW');
     await expect(grading.getResultDetail(studentId, submission.id)).rejects.toThrow(
-      BadRequestException,
+      ForbiddenException,
     );
 
     const answers = await prisma.answer.findMany({ where: { attemptId: submission.id } });
@@ -239,7 +239,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     expect(stored.finalizedAt).toBeTruthy();
     expect(stored.releasedAt).toBeNull();
     await expect(grading.getResultDetail(studentId, submission.id)).rejects.toThrow(
-      BadRequestException,
+      ForbiddenException,
     );
 
     // Editing a finalized score must reopen the attempt and clear finalizedAt.
@@ -320,7 +320,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     const firstPending = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });
     expect(firstPending.status).toBe('FINALIZED');
     expect(firstPending.releasedAt).toBeNull();
-    await expect(grading.getResultDetail(studentId, first.id)).rejects.toThrow(BadRequestException);
+    await expect(grading.getResultDetail(studentId, first.id)).rejects.toThrow(ForbiddenException);
 
     await grading.finalizeAttempt(teacherId, fixture.testId, second.id);
     const firstReleased = await prisma.attempt.findUniqueOrThrow({ where: { id: first.id } });

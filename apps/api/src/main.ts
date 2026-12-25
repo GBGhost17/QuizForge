@@ -17,13 +17,15 @@ async function bootstrap(): Promise<void> {
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
 
-  const config = new DocumentBuilder()
-    .setTitle('QuizForge API')
-    .setDescription('QuizForge REST API (v1)')
-    .setVersion('0.0.0')
-    .addBearerAuth()
-    .build();
-  SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
+  if (env.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('QuizForge API')
+      .setDescription('QuizForge REST API (v1)')
+      .setVersion('0.0.0')
+      .addBearerAuth()
+      .build();
+    SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
+  }
 
   await app.listen(env.API_PORT, '0.0.0.0');
 }

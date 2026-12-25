@@ -22,6 +22,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
+import { LOCAL_WEB_URL } from '../../config/env';
 import { CurrentUser, Public } from './decorators';
 import { ForgotPasswordDto, LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
 import { GoogleAuthGuard, JwtAuthGuard } from './guards';
@@ -73,21 +74,27 @@ export class AuthController {
     @Res() res: Response,
   ): Promise<void> {
     const authResponse = req.user;
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'http://localhost:5173');
+    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
+    const frontendUrl = new URL(
+      isProduction
+        ? this.configService.getOrThrow<string>('FRONTEND_URL')
+        : this.configService.get<string>('FRONTEND_URL', LOCAL_WEB_URL),
+    );
+    const basePath = frontendUrl.pathname.replace(/\/$/, '');
 
     if (!authResponse) {
-      res.redirect(`${frontendUrl}/login?error=oauth_failed`);
+      frontendUrl.pathname = `${basePath}/login`;
+      frontendUrl.searchParams.set('error', 'oauth_failed');
+      res.redirect(frontendUrl.href);
       return;
     }
 
     // Set HttpOnly cookie - token không bao giờ lộ trên URL hay JavaScript client
     this.setRefreshTokenCookie(res, authResponse.refreshToken);
 
-    const redirectUrl = `${frontendUrl}/auth/callback?accessToken=${encodeURIComponent(
-      authResponse.accessToken,
-    )}`;
-
-    res.redirect(redirectUrl);
+    frontendUrl.pathname = `${basePath}/auth/callback`;
+    frontendUrl.searchParams.set('accessToken', authResponse.accessToken);
+    res.redirect(frontendUrl.href);
   }
 
   @Public()

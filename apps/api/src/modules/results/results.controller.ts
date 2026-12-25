@@ -1,6 +1,7 @@
 import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -30,6 +31,7 @@ export class ResultsController {
   @ApiOperation({ summary: 'Lấy chi tiết kết quả đã công bố của học sinh' })
   @ApiOkResponse({ description: 'Chi tiết kết quả' })
   @ApiUnauthorizedResponse({ description: 'Chưa xác thực' })
+  @ApiForbiddenResponse({ description: 'Kết quả chưa được phát hành hoặc không có quyền xem' })
   async getResultDetail(
     @CurrentUser('id') userId: string,
     @Param('attemptId') attemptId: string,
