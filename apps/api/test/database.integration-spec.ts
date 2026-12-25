@@ -79,6 +79,40 @@ describe('Database Integration Tests (Stage S02)', () => {
     expect(session?.status).toBe(SessionStatus.ACTIVE);
     expect(session?.version.questionSnapshots.length).toBeGreaterThanOrEqual(5);
     expect(session?.version.totalPoints).toBe(10.0);
+
+    const snapshot = session?.version.questionSnapshots.find(
+      (question) => question.type === QuestionType.SINGLE_CHOICE,
+    );
+    if (!snapshot?.questionId) throw new Error('Published snapshot has no source question');
+
+    const questionId = snapshot.questionId;
+    const rollback = new Error('Roll back source question edits');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const source = await tx.question.findUniqueOrThrow({
+          where: { id: questionId },
+          include: { options: true },
+        });
+        const option = source.options[0];
+        if (!option) throw new Error('Source question has no options');
+
+        await tx.question.update({
+          where: { id: questionId },
+          data: {
+            prompt: `${source.prompt} (edited)`,
+            defaultPoints: { increment: 1 },
+            options: {
+              update: { where: { id: option.id }, data: { text: `${option.text} (edited)` } },
+            },
+          },
+        });
+
+        expect(
+          await tx.testQuestionSnapshot.findUniqueOrThrow({ where: { id: snapshot.id } }),
+        ).toEqual(snapshot);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it('supports atomic transaction boundaries for attempts and answer storage', async () => {
