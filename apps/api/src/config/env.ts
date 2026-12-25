@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
@@ -69,6 +70,13 @@ export const EnvSchema = JwtEnvSchema.and(
     CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
     FRONTEND_URL: z.string().optional(),
     DATABASE_URL: z.string().min(1).optional(),
+    TRUST_PROXY: z
+      .string()
+      .default('false')
+      .transform((value) => (value === 'false' ? false : value.split(',').map((ip) => ip.trim())))
+      .refine((value) => value === false || value.every((ip) => isIP(ip) !== 0), {
+        message: 'must be false or a comma-separated list of trusted proxy IP addresses',
+      }),
   }),
 )
   .superRefine((env, ctx) => {

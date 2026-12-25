@@ -1,10 +1,31 @@
-import { loadEnv } from './env';
+import { EnvSchema, formatEnvIssues, loadEnv } from './env';
 import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
 const productionWebEnv = {
   CORS_ORIGIN: 'https://quizforge.example',
   FRONTEND_URL: 'https://quizforge.example',
 };
+
+describe('TRUST_PROXY', () => {
+  it('defaults to disabled and accepts explicit IP addresses', () => {
+    expect(EnvSchema.parse({}).TRUST_PROXY).toBe(false);
+    expect(EnvSchema.parse({ TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
+    expect(EnvSchema.parse({ TRUST_PROXY: '192.0.2.10, ::1' }).TRUST_PROXY).toEqual([
+      '192.0.2.10',
+      '::1',
+    ]);
+  });
+
+  it.each(['true', '1', 'loopback', '192.0.2.0/24', '192.0.2.10,', ''])('rejects %j', (value) => {
+    const result = EnvSchema.safeParse({ TRUST_PROXY: value });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(formatEnvIssues(result.error)).toBe(
+        'TRUST_PROXY: must be false or a comma-separated list of trusted proxy IP addresses',
+      );
+    }
+  });
+});
 
 describe('loadEnv() startup validation', () => {
   const originalNodeEnv = process.env.NODE_ENV;
