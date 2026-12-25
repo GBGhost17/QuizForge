@@ -31,15 +31,17 @@ pnpm dev                      # web: http://localhost:5173  api: http://localhos
 
 ## Commands
 
-| Command                                 | Purpose                                                                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`                              | Run API and web in watch mode                                                                          |
-| `pnpm build`                            | Build all workspaces                                                                                   |
-| `pnpm lint`                             | ESLint across the repo                                                                                 |
-| `pnpm typecheck`                        | `tsc --noEmit` in every workspace                                                                      |
-| `pnpm test`                             | Vitest (web, validation) and Jest/Supertest (api)                                                      |
-| `pnpm format` / `pnpm format:check`     | Prettier                                                                                               |
-| `pnpm --filter @quizforge/web test:e2e` | Playwright smoke + S10 golden path (needs `pnpm exec playwright install` once; API+DB must be running) |
+| Command                                 | Purpose                                                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                              | Run API and web in watch mode                                                                                                                     |
+| `pnpm build`                            | Build all workspaces                                                                                                                              |
+| `pnpm lint`                             | ESLint across the repo                                                                                                                            |
+| `pnpm typecheck`                        | `tsc --noEmit` in every workspace                                                                                                                 |
+| `pnpm test`                             | Vitest (web, validation) and Jest/Supertest (api)                                                                                                 |
+| `pnpm format` / `pnpm format:check`     | Prettier                                                                                                                                          |
+| `pnpm --filter @quizforge/web test:e2e` | Playwright smoke + S10 golden path (install with `pnpm --filter @quizforge/web exec playwright install chromium`; run API and PostgreSQL locally) |
+
+CI runs the Chromium smoke and golden-path tests against its seeded PostgreSQL service and uploads the Playwright report and traces on failure.
 
 ## Architecture summary
 

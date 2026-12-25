@@ -54,3 +54,26 @@ jobs:
         run: pnpm test
 
       - run: pnpm build
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @quizforge/web exec playwright install --with-deps chromium
+
+      - name: Run Playwright smoke and golden path
+        env:
+          DATABASE_URL: postgresql://quizforge:quizforge_dev_only@localhost:5432/quizforge?schema=public
+        run: pnpm --filter @quizforge/web test:e2e
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
