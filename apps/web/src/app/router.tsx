@@ -15,13 +15,13 @@ import { MarkdownImportPage } from '../pages/import/MarkdownImportPage';
 import { TestsPage } from '../pages/tests/TestsPage';
 import { TestEditorPage } from '../pages/tests/TestEditorPage';
 import { TestDetailPage } from '../pages/tests/TestDetailPage';
-import { TestSubmissionsPage as SafeTestSubmissionsPage } from '../pages/tests/TestSubmissionsPage';
+import { TestSubmissionsOverviewPage } from '../pages/tests/TestSubmissionsPage';
 import { JoinSessionPage } from '../pages/attempts/JoinSessionPage';
 import { TakeTestPage } from '../pages/attempts/TakeTestPage';
 import { AttemptSubmittedPage } from '../pages/attempts/AttemptSubmittedPage';
 import { AttemptsHistoryPage } from '../pages/attempts/AttemptsHistoryPage';
 import { SubmissionsPage } from '../pages/submissions/SubmissionsPage';
-import { TestSubmissionsPage as GradingSubmissionsPage } from '../pages/submissions/TestSubmissionsPage';
+import { TestSubmissionsPage } from '../pages/submissions/TestSubmissionsPage';
 import { SubmissionGradingPage } from '../pages/submissions/SubmissionGradingPage';
 import { ResultPage } from '../pages/results/ResultPage';
 
@@ -123,7 +123,7 @@ export const router = createBrowserRouter([
         path: 'tests/:id/submissions',
         element: (
           <ProtectedRoute>
-            <SafeTestSubmissionsPage />
+            <TestSubmissionsOverviewPage />
           </ProtectedRoute>
         ),
       },
@@ -131,7 +131,7 @@ export const router = createBrowserRouter([
         path: 'tests/:id/grading',
         element: (
           <ProtectedRoute>
-            <GradingSubmissionsPage />
+            <TestSubmissionsPage />
           </ProtectedRoute>
         ),
       },

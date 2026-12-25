@@ -9,7 +9,7 @@ import { Input } from '../../components/ui/input';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import type { AttemptStatus } from '@quizforge/shared-types';
 
-export function TestSubmissionsPage() {
+export function TestSubmissionsOverviewPage() {
   const { id: testId } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -130,7 +130,7 @@ export function TestSubmissionsPage() {
                       Bắt đầu: {startedDate}
                     </span>
                     <span className="flex items-center gap-1 font-medium text-slate-700">
-                      {sub.score !== null ? (
+                      {sub.status === 'RELEASED' && sub.score !== null ? (
                         `Điểm: ${sub.score}/${sub.totalPoints}`
                       ) : (
                         <span className="flex items-center gap-1 text-slate-400">
