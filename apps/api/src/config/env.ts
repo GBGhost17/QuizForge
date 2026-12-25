@@ -2,6 +2,17 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
+export const LOCAL_WEB_URL = 'http://localhost:5173';
+
+function parseProductionOrigin(value: string): string | undefined {
+  if (!/^https:\/\/[^/?#@]+$/i.test(value) || !isProductionWebUrl(value)) return;
+  return new URL(value).origin;
+}
+
+function isProductionWebUrl(value: string): boolean {
+  return /^https:\/\/[^/?#@*]+(?:[/?]|$)/i.test(value) && isProductionCallback(value);
+}
+
 /**
  * Production must never run with the committed development secret or a placeholder.
  * Randomly generated secrets are extremely unlikely to match these patterns.
@@ -22,7 +33,8 @@ export const EnvSchema = z
       })
       .default('development'),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    CORS_ORIGIN: z.string().min(1).default('http://localhost:5173'),
+    CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
+    FRONTEND_URL: z.string().optional(),
     DATABASE_URL: z.string().min(1).optional(),
     JWT_SECRET: z.string().min(1, 'must not be empty').optional(),
   })
@@ -51,7 +63,39 @@ export const EnvSchema = z
         message: 'must not be a placeholder or development secret in production',
       });
     }
-  });
+
+    const origins = env.CORS_ORIGIN?.split(',').map((origin) =>
+      parseProductionOrigin(origin.trim()),
+    );
+    if (!origins || origins.some((origin) => !origin) || new Set(origins).size !== origins.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CORS_ORIGIN'],
+        message: origins
+          ? 'must contain unique, non-loopback HTTPS origins without paths, credentials, queries or fragments'
+          : 'is required in production',
+      });
+    }
+    if (!env.FRONTEND_URL || !isProductionWebUrl(env.FRONTEND_URL)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['FRONTEND_URL'],
+        message: env.FRONTEND_URL
+          ? 'must be an absolute HTTPS URL without credentials, fragments or a loopback host'
+          : 'is required in production',
+      });
+    }
+  })
+  .transform((env) => ({
+    ...env,
+    CORS_ORIGIN:
+      env.NODE_ENV === 'production' && env.CORS_ORIGIN
+        ? env.CORS_ORIGIN.split(',')
+            .map((origin) => new URL(origin.trim()).origin)
+            .join(',')
+        : (env.CORS_ORIGIN ?? LOCAL_WEB_URL),
+    FRONTEND_URL: env.FRONTEND_URL ?? LOCAL_WEB_URL,
+  }));
 
 export type Env = z.infer<typeof EnvSchema>;
 
@@ -62,6 +106,7 @@ function isProductionCallback(value: string): boolean {
     const url = new URL(value);
     const hostname = url.hostname.replace(/\.$/, '');
     return (
+      !/[%*]/.test(hostname) &&
       !url.username &&
       !url.password &&
       !value.includes('#') &&

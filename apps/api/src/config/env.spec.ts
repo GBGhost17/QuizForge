@@ -1,6 +1,11 @@
 import { loadEnv } from './env';
 import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
+const productionWebEnv = {
+  CORS_ORIGIN: 'https://quizforge.example',
+  FRONTEND_URL: 'https://quizforge.example',
+};
+
 describe('loadEnv() startup validation', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalJwtSecret = process.env.JWT_SECRET;
@@ -11,10 +16,13 @@ describe('loadEnv() startup validation', () => {
   };
   const googleKeys = Object.keys(googleEnv) as Array<keyof typeof googleEnv>;
   const originalGoogleEnv = googleKeys.map((key) => process.env[key]);
+  const webKeys = Object.keys(productionWebEnv) as Array<keyof typeof productionWebEnv>;
+  const originalWebEnv = webKeys.map((key) => process.env[key]);
 
   beforeEach(() => {
     jest.spyOn(process, 'loadEnvFile').mockImplementation(() => undefined);
     googleKeys.forEach((key) => delete process.env[key]);
+    Object.assign(process.env, productionWebEnv);
   });
 
   const setEnv = (nodeEnv?: string, jwtSecret?: string): void => {
@@ -34,6 +42,11 @@ describe('loadEnv() startup validation', () => {
     setEnv(originalNodeEnv, originalJwtSecret);
     googleKeys.forEach((key, index) => {
       const value = originalGoogleEnv[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+    webKeys.forEach((key, index) => {
+      const value = originalWebEnv[index];
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     });
@@ -98,6 +111,58 @@ describe('loadEnv() startup validation', () => {
     Object.assign(process.env, googleEnv);
 
     expect(loadEnv().NODE_ENV).toBe('production');
+  });
+
+  it.each([
+    ['CORS_ORIGIN', undefined],
+    ['FRONTEND_URL', undefined],
+    ['CORS_ORIGIN', 'https://quizforge.example,https://quizforge.example'],
+    ['CORS_ORIGIN', 'https://quizforge.example/'],
+    ['CORS_ORIGIN', 'https://user:secret@quizforge.example'],
+    ['CORS_ORIGIN', 'https://quizforge.example/path'],
+    ['CORS_ORIGIN', 'https://quizforge.example?query=1'],
+    ['CORS_ORIGIN', 'https://*.quizforge.example'],
+    ['CORS_ORIGIN', 'https://%2a.example'],
+    ['FRONTEND_URL', 'https://%2a.example'],
+    ['CORS_ORIGIN', 'https://localhost'],
+    ['CORS_ORIGIN', 'https://127.0.0.1'],
+    ['CORS_ORIGIN', 'https://[::1]'],
+    ['CORS_ORIGIN', 'https://quizforge.example,'],
+    ['FRONTEND_URL', 'http://quizforge.example'],
+    ['FRONTEND_URL', 'https://localhost'],
+    ['FRONTEND_URL', 'https://127.0.0.1'],
+    ['FRONTEND_URL', 'https://[::1]'],
+    ['FRONTEND_URL', 'https://user:secret@quizforge.example'],
+    ['FRONTEND_URL', 'https://quizforge.example#fragment'],
+  ])('rejects invalid production %s without echoing its value', (key, value) => {
+    setEnv('production', 'a'.repeat(48));
+    Object.assign(process.env, googleEnv);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+
+    expect(() => loadEnv()).toThrow(`Invalid environment configuration: ${key}:`);
+    try {
+      loadEnv();
+    } catch (error) {
+      if (value !== undefined) expect((error as Error).message).not.toContain(value);
+    }
+  });
+
+  it('accepts multiple unique production CORS origins and preserves non-production defaults', () => {
+    setEnv('production', 'a'.repeat(48));
+    Object.assign(process.env, googleEnv, {
+      CORS_ORIGIN: 'https://quizforge.example, https://admin.quizforge.example',
+      FRONTEND_URL: 'https://quizforge.example/app',
+    });
+    expect(loadEnv().CORS_ORIGIN).toBe('https://quizforge.example,https://admin.quizforge.example');
+
+    setEnv('test', undefined);
+    delete process.env.CORS_ORIGIN;
+    delete process.env.FRONTEND_URL;
+    expect(loadEnv()).toMatchObject({
+      CORS_ORIGIN: 'http://localhost:5173',
+      FRONTEND_URL: 'http://localhost:5173',
+    });
   });
 
   it.each(googleKeys)('rejects production without %s', (key) => {

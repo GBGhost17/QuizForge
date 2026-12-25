@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { apiClient } from '../lib/api-client';
 import type {
   FinalizeResponse,
@@ -127,5 +128,7 @@ export function useResultDetail(attemptId: string | undefined) {
       return data;
     },
     enabled: Boolean(attemptId),
+    retry: (failureCount, error) =>
+      failureCount < 3 && !(isAxiosError(error) && error.response?.status === 403),
   });
 }

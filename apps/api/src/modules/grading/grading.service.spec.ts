@@ -120,7 +120,7 @@ describe('GradingService', () => {
       });
 
       await expect(service.getResultDetail('student-1', 'attempt-1')).rejects.toThrow(
-        BadRequestException,
+        ForbiddenException,
       );
     });
   });

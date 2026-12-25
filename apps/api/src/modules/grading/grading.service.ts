@@ -778,7 +778,7 @@ export class GradingService {
       throw new ForbiddenException('Bạn không có quyền xem kết quả này');
     }
     if (attempt.status !== 'RELEASED') {
-      throw new BadRequestException('Kết quả chưa được phát hành');
+      throw new ForbiddenException('Kết quả chưa được phát hành');
     }
 
     const orderMap = new Map(

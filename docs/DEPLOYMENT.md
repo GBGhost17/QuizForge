@@ -16,17 +16,17 @@ Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên pro
 | --- | --- | --- |
 | `NODE_ENV` | Đặt `production` | Chấp nhận `development`, `test`, `production`; mặc định `development`. |
 | `API_PORT` | Tuỳ chọn | Số nguyên từ 1 đến 65535; mặc định `3000`. |
-| `CORS_ORIGIN` | Đặt danh sách origin HTTPS tin cậy, phân cách bằng dấu phẩy | Startup chỉ kiểm tra chuỗi không rỗng; nếu thiếu, mặc định `http://localhost:5173`, kể cả production. |
+| `CORS_ORIGIN` | Bắt buộc trong production | Danh sách origin HTTPS duy nhất, phân cách bằng dấu phẩy; không chấp nhận mục trống, wildcard, host loopback, thông tin đăng nhập, path, query hay fragment. Ngoài production mặc định `http://localhost:5173`. |
 | `DATABASE_URL` | Cần cho Prisma và migrations | Dùng tài khoản DB riêng cho app. Schema startup cho phép thiếu và chỉ kiểm tra chuỗi không rỗng nếu có. |
 | `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
 | `GOOGLE_CLIENT_ID` | Bắt buộc khi `NODE_ENV=production` | Phải đúng định dạng Google OAuth web client ID. |
 | `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `NODE_ENV=production` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |
 | `GOOGLE_CALLBACK_URL` | Bắt buộc khi `NODE_ENV=production` | URL HTTPS tuyệt đối tới `/api/v1/auth/google/callback`; không có thông tin đăng nhập, fragment hay host localhost/loopback. |
-| `FRONTEND_URL` | Đặt URL HTTPS của web app | Chỉ dùng để redirect sau Google OAuth, không dùng cho CORS. Mặc định `http://localhost:5173`; startup không kiểm tra biến này. |
+| `FRONTEND_URL` | Bắt buộc trong production | URL HTTPS tuyệt đối của web app, không có thông tin đăng nhập, fragment hay host loopback. Chỉ dùng cho Google OAuth redirect, không dùng cho CORS. Ngoài production mặc định `http://localhost:5173`. |
 | `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | Tuỳ chọn | Auth đọc riêng, mặc định lần lượt `15m` và `7d`; không thuộc schema startup. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Chỉ khi cấu hình Docker Compose | Cấu hình service PostgreSQL và cổng host; API không đọc trực tiếp các biến này. |
 
-API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production chưa kiểm tra URL/origin hợp lệ và không từ chối localhost. Ba biến Google được validate vô điều kiện trong production. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
+API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production kiểm tra và chuẩn hoá từng origin trước khi bật CORS. Ba biến Google được validate vô điều kiện trong production. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
 
 Quy tắc bảo mật:
 
@@ -67,7 +67,7 @@ API lắng nghe `0.0.0.0:API_PORT` và đặt prefix `api/v1` cho các route. He
 
 - Liveness: `GET /api/v1/health` trả `status: ok`, không truy cập DB.
 - Readiness: `GET /api/v1/health/ready` chạy `SELECT 1`; trả `status: ready` khi thành công hoặc HTTP 503 khi DB không truy cập được.
-- Swagger bật ở mọi môi trường: `/api/docs`, `/api/docs-json` và `/api/docs-yaml`. Chặn hoặc bảo vệ các route này ở proxy production.
+- Swagger chỉ bật ngoài production: `/api/docs`, `/api/docs-json` và `/api/docs-yaml` không được đăng ký trong production.
 
 ## 5. Reverse proxy (ví dụ nginx)
 
@@ -93,7 +93,7 @@ server {
 - [ ] Liveness trả `ok` và readiness trả `ready` sau khi khởi động.
 - [ ] Không có `.env`, secret hay dữ liệu thí sinh trong repository/image.
 - [ ] `CORS_ORIGIN` chỉ chứa các origin web HTTPS tin cậy; rate limit ở proxy đã được kiểm tra.
-- [ ] Swagger UI và các endpoint OpenAPI được chặn hoặc bảo vệ.
+- [ ] Xác nhận Swagger UI và các endpoint OpenAPI không truy cập được trong production.
 - [ ] Backup/restore PostgreSQL đã được diễn tập.
 - [ ] Chính sách lưu giữ/xoá dữ liệu đã được phê duyệt trước khi nhận dữ liệu thật. Xác định thời hạn cho tài khoản, bài làm, log và backup, người xử lý yêu cầu xoá, và cách để bản sao hết hạn mà không làm sai lệch lịch sử chấm điểm. Chỉ dùng dữ liệu giả lập trước khi có quy trình.
 

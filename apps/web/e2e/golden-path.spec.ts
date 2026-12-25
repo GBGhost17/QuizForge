@@ -156,10 +156,8 @@ test.describe('S10 golden path: submissions & history', () => {
         response.url().endsWith(`/api/v1${resultPath}`),
       );
       await page.goto(resultPath);
-      expect((await unpublished).status()).toBe(400);
-      await expect(page.getByRole('heading', { name: 'Kết quả chưa được công bố' })).toBeVisible({
-        timeout: 10000,
-      });
+      expect((await unpublished).status()).toBe(403);
+      await expect(page.getByRole('heading', { name: 'Kết quả chưa được công bố' })).toBeVisible();
       await expect(page.getByText('100% điểm', { exact: true })).toHaveCount(0);
       await expect(page.getByText(explanation, { exact: true })).toHaveCount(0);
 
