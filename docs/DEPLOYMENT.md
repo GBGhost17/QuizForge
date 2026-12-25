@@ -10,52 +10,64 @@ Tài liệu triển khai production cho QuizForge (API NestJS + Web React/Vite +
 
 ## 2. Biến môi trường
 
-Sao chép `.env.example` và điền giá trị production. Các biến bắt buộc trong production:
+Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên production, đặt biến qua môi trường của host/container; không dùng các giá trị mẫu.
 
-| Biến | Bắt buộc | Ghi chú |
+| Biến | Yêu cầu production | Hành vi hiện tại |
 | --- | --- | --- |
-| `DATABASE_URL` | Có | PostgreSQL connection string; dùng user riêng cho app. |
-| `JWT_SECRET` | Có | ≥32 ký tự, không phải placeholder/dev secret. API fail-fast khi thiếu. |
-| `NODE_ENV` | Có | Đặt `production`. |
-| `GOOGLE_CLIENT_ID` | Khi bật OAuth | Bắt buộc trong production. |
-| `GOOGLE_CLIENT_SECRET` | Khi bật OAuth | Bắt buộc trong production. |
-| `GOOGLE_CALLBACK_URL` | Khi bật OAuth | Phải là URL `https://`, không trỏ localhost/loopback. |
-| `FRONTEND_URL` | Khuyến nghị | Origin của web app để CORS/OAuth redirect. |
+| `NODE_ENV` | Đặt `production` | Chấp nhận `development`, `test`, `production`; mặc định `development`. |
+| `API_PORT` | Tuỳ chọn | Số nguyên từ 1 đến 65535; mặc định `3000`. |
+| `CORS_ORIGIN` | Đặt danh sách origin HTTPS tin cậy, phân cách bằng dấu phẩy | Startup chỉ kiểm tra chuỗi không rỗng; nếu thiếu, mặc định `http://localhost:5173`, kể cả production. |
+| `DATABASE_URL` | Cần cho Prisma và migrations | Dùng tài khoản DB riêng cho app. Schema startup cho phép thiếu và chỉ kiểm tra chuỗi không rỗng nếu có. |
+| `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
+| `GOOGLE_CLIENT_ID` | Bắt buộc khi `NODE_ENV=production` | Phải đúng định dạng Google OAuth web client ID. |
+| `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `NODE_ENV=production` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |
+| `GOOGLE_CALLBACK_URL` | Bắt buộc khi `NODE_ENV=production` | URL HTTPS tuyệt đối tới `/api/v1/auth/google/callback`; không có thông tin đăng nhập, fragment hay host localhost/loopback. |
+| `FRONTEND_URL` | Đặt URL HTTPS của web app | Chỉ dùng để redirect sau Google OAuth, không dùng cho CORS. Mặc định `http://localhost:5173`; startup không kiểm tra biến này. |
+| `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | Tuỳ chọn | Auth đọc riêng, mặc định lần lượt `15m` và `7d`; không thuộc schema startup. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Chỉ khi cấu hình Docker Compose | Cấu hình service PostgreSQL và cổng host; API không đọc trực tiếp các biến này. |
+
+API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production chưa kiểm tra URL/origin hợp lệ và không từ chối localhost. Ba biến Google được validate vô điều kiện trong production. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
 
 Quy tắc bảo mật:
 
 - **Không** commit `.env`; file này đã nằm trong `.gitignore`.
 - Secret chỉ được đặt qua env của host/container, không nhúng vào image.
-- Log không chứa secret, mật khẩu hay nội dung đáp án bài làm.
-
-Kiểm tra cấu hình trước khi deploy: API validate env lúc khởi động (`apps/api/src/config/env.ts`) và dừng ngay với lỗi dạng `NAME: reason` nếu cấu hình production không hợp lệ.
+- Không ghi secret, mật khẩu, token, cookie, header `Authorization` hay nội dung đáp án vào log.
 
 ## 3. Database
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm build
+pnpm --filter @quizforge/api prisma:generate
 pnpm --filter @quizforge/api prisma:migrate:deploy   # áp dụng migrations
 # Tuỳ chọn, chỉ cho môi trường demo/dev:
 pnpm --filter @quizforge/api prisma:seed
 ```
 
-- Migration là additive; không có thao tác phá huỷ tự động. Trước khi chạy migration trên DB có dữ liệu thật, snapshot/backup trước.
-- Kiểm tra trạng thái: `pnpm exec prisma migrate status` (trong `apps/api`).
+- Kiểm tra trạng thái: `pnpm --filter @quizforge/api exec prisma migrate status`. Xem lại từng migration và backup trước khi áp dụng lên DB có dữ liệu thật.
+
+Backup và diễn tập restore với PostgreSQL client tools. Dùng `PGSERVICE`/`.pgpass` (hoặc cơ chế cấp thông tin đăng nhập của host) thay vì đưa mật khẩu lên dòng lệnh. Các tên service dưới đây cần được cấu hình trước; `quizforge_restore` phải trỏ đến một DB trống, tách biệt với production.
+
+```bash
+pg_dump --dbname='service=quizforge_prod' --format=custom --file=quizforge.dump
+pg_restore --dbname='service=quizforge_restore' --no-owner --no-privileges --exit-on-error quizforge.dump
+```
+
+Mã hoá và giới hạn quyền đọc file backup. Sau khi restore, kiểm tra trạng thái migrations và readiness với API trỏ đến DB phục hồi trước khi dùng backup cho sự cố thật.
 
 ## 4. Build & chạy
 
 ```bash
 pnpm build                       # build shared-types, validation, api, web
-node apps/api/dist/main.js       # API (mặc định cổng 3000)
+pnpm --filter @quizforge/api start  # chạy API đã build
 # Web: serve apps/web/dist bằng static host hoặc nginx; trỏ /api về API.
 ```
 
-Health checks:
+API lắng nghe `0.0.0.0:API_PORT` và đặt prefix `api/v1` cho các route. Health checks:
 
-- Liveness: `GET /api/v1/health`
-- Readiness (kiểm tra DB): `GET /api/v1/health/ready`
-- OpenAPI docs: `/api/docs` (nên chặn hoặc đặt basic auth ở production).
+- Liveness: `GET /api/v1/health` trả `status: ok`, không truy cập DB.
+- Readiness: `GET /api/v1/health/ready` chạy `SELECT 1`; trả `status: ready` khi thành công hoặc HTTP 503 khi DB không truy cập được.
+- Swagger bật ở mọi môi trường: `/api/docs`, `/api/docs-json` và `/api/docs-yaml`. Chặn hoặc bảo vệ các route này ở proxy production.
 
 ## 5. Reverse proxy (ví dụ nginx)
 
@@ -70,27 +82,40 @@ server {
 ```
 
 - Bật HTTPS bắt buộc; set `HSTS`.
-- Giới hạn rate limit ở tầng proxy cho `/api/v1/auth/*` (login/register/forgot-password).
+- API chưa có rate limit ở tầng ứng dụng. Cấu hình rate limit ở nginx/gateway cho `/api/v1/auth/*` (đặc biệt login, register, forgot-password và reset-password); ví dụ proxy trên chưa bật giới hạn này.
+- API dùng logger mặc định của NestJS. Các cảnh báo hết hạn bài làm có payload JSON (`event`, `errorType`, và `attemptId` khi có), nhưng không có logging JSON toàn cục, access log theo request hoặc middleware cấp/truyền request ID. Nếu bật access log ở proxy, chỉ ghi metadata đã lọc; không ghi query string, body hoặc thông tin xác thực.
 
 ## 6. Checklist trước khi lên production
 
 - [ ] `JWT_SECRET` production ≥32 ký tự, không dùng lại secret dev.
-- [ ] Google OAuth credentials thật + callback HTTPS (nếu bật OAuth).
+- [ ] Google OAuth credentials thật + callback HTTPS; `FRONTEND_URL` trỏ đến web app production.
 - [ ] `prisma migrate deploy` thành công trên DB production; có backup gần nhất.
-- [ ] Health/readiness endpoint trả `ok` sau khi khởi động.
+- [ ] Liveness trả `ok` và readiness trả `ready` sau khi khởi động.
 - [ ] Không có `.env`, secret hay dữ liệu thí sinh trong repository/image.
-- [ ] CORS chỉ cho phép origin của web app (`FRONTEND_URL`).
-- [ ] Swagger `/api/docs` được chặn hoặc bảo vệ.
+- [ ] `CORS_ORIGIN` chỉ chứa các origin web HTTPS tin cậy; rate limit ở proxy đã được kiểm tra.
+- [ ] Swagger UI và các endpoint OpenAPI được chặn hoặc bảo vệ.
 - [ ] Backup/restore PostgreSQL đã được diễn tập.
+- [ ] Chính sách lưu giữ/xoá dữ liệu đã được phê duyệt trước khi nhận dữ liệu thật. Xác định thời hạn cho tài khoản, bài làm, log và backup, người xử lý yêu cầu xoá, và cách để bản sao hết hạn mà không làm sai lệch lịch sử chấm điểm. Chỉ dùng dữ liệu giả lập trước khi có quy trình.
 
-## 7. Vận hành E2E (tuỳ chọn, môi trường staging)
+## 7. Vận hành E2E
+
+GitHub Actions chạy Chromium smoke và golden path trên PostgreSQL đã migrate và seed. Playwright khởi động API đã build và web; CI lưu report và trace khi thất bại. Chạy local với DB thử nghiệm riêng:
 
 ```bash
 pnpm db:up                                        # PostgreSQL local
+pnpm --filter @quizforge/api prisma:generate
 pnpm --filter @quizforge/api prisma:migrate:deploy
-pnpm dev                                          # API + web
-pnpm exec playwright install chromium             # một lần
-pnpm --filter @quizforge/web test:e2e             # smoke + golden path
+pnpm --filter @quizforge/web exec playwright install chromium
+pnpm dev                                          # API + web; giữ terminal này chạy
+# Terminal khác:
+pnpm --filter @quizforge/web test:e2e              # smoke + golden path
 ```
 
 Golden path (`apps/web/e2e/golden-path.spec.ts`) yêu cầu API + web + DB đang chạy và tự đăng ký user test qua API; không phụ thuộc OAuth Google thật.
+
+## 8. Quyết định còn mở trước production
+
+- Chọn hosting cho web, API và PostgreSQL.
+- Chọn email provider; luồng quên mật khẩu hiện tạo token nhưng chưa gửi email.
+- Chốt chính sách lưu giữ/xoá dữ liệu và trách nhiệm vận hành.
+- Chốt timeout khi mất kết nối, đặc biệt với bài làm không có deadline; worker hiện chỉ xử lý bài có thời điểm hết hạn. Xem [ADR-007](DECISIONS.md#adr-007--independent-attempt-expiration-processing).

@@ -12,10 +12,10 @@ Use one section per decision: `ADR-### — Title`, Status, Context, Decision, Co
 **Status:** Proposed. **Decision:** Deterministic Markdown parsing and manual grading are the MVP baseline; AI behind optional adapters. **Rationale:** Cost, predictability, privacy, and offline operability.
 
 ## Open ADRs
-Authentication transport (cookies vs token), email delivery, guest identity, exact import grammar, hosting, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
+Email delivery, guest identity, exact import grammar, hosting, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
 
 ## ADR-004 — S01 toolchain choices
-**Status:** Proposed. **Context:** S01 needs a concrete, minimal scaffold. **Decision:** Node 22 LTS; pnpm 10; ESLint 9 flat config + Prettier; Vite + React 19 + Tailwind CSS v4; NestJS 11 + Swagger; Prisma 6 (`prisma-client-js`) with PostgreSQL 16 via Docker Compose; Vitest (web, validation), Jest/Supertest (api), Playwright (smoke, not yet in CI). Shared packages are consumed as TypeScript source (no build output) until the API needs them at runtime (S03). **Consequences:** Dependency versions are caret ranges chosen without network access and MUST be verified at first install; commit the generated lockfile. **Alternatives:** Prisma 7 (config model differs), compiled shared packages (extra build ordering).
+**Status:** Proposed. **Context:** S01 needs a concrete, minimal scaffold. **Decision:** Node 22 LTS; pnpm 10; ESLint 9 flat config + Prettier; Vite + React 19 + Tailwind CSS v4; NestJS 11 + Swagger; Prisma 6 (`prisma-client-js`) with PostgreSQL 16 via Docker Compose; Vitest (web, validation), Jest/Supertest (api), Playwright (Chromium smoke and golden path in CI). Shared packages are consumed as TypeScript source (no build output) until the API needs them at runtime (S03). **Consequences:** Dependency versions are caret ranges chosen without network access and MUST be verified at first install; commit the generated lockfile. **Alternatives:** Prisma 7 (config model differs), compiled shared packages (extra build ordering).
 
 ## ADR-005 — Authentication transport and token rotation strategy
 **Status:** Accepted.
