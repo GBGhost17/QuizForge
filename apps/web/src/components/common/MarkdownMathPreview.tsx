@@ -38,6 +38,30 @@ const markdownSchema = {
   },
 };
 
+function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const [failed, setFailed] = React.useState(false);
+
+  if (!src || failed) {
+    return (
+      <span className="mx-auto block max-w-full break-words rounded-lg border border-slate-200 p-2">
+        Không thể tải hình ảnh{alt ? `: ${alt}` : ''}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt ?? ''}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className="bg-white border border-slate-200 rounded-lg p-2 max-w-full h-auto block mx-auto"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 /**
  * Renders Markdown rich text with KaTeX mathematical formulas.
  * Supports inline math ($...$) and block display math ($$...$$).
@@ -64,6 +88,7 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
           [rehypeKatex, { trust: false, strict: 'ignore' }],
         ]}
         components={{
+          img: ({ src, alt }) => <SafeMarkdownImage key={src} src={src} alt={alt} />,
           p: ({ children }) =>
             inline ? (
               <span className="leading-relaxed">{children}</span>

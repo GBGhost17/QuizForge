@@ -32,7 +32,7 @@ Build an approachable, responsive web application for creating, distributing, co
 - Do not leak correct answers to participants before permitted release.
 
 ### FR-C: Markdown import (P0)
-- Upload `.md` UTF-8 within configurable size limit; never execute embedded content.
+- Upload UTF-8 `.md` files up to 2 MiB; never execute embedded content. Markdown image links are supported; raw HTML and embedded `data:` images are not.
 - Parse a strict, documented authoring convention. Frontmatter contains title, duration, subject and flags; questions start with `## Qn`, `type`, `points`, and type-specific answer fields.
 - Show preview, duplicate warnings, and actionable line-level errors; allow user to correct before commit.
 - Import is transactional; malformed input does not partially persist without explicit user confirmation.

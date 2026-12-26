@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { IncomingMessage } from 'node:http';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -11,7 +12,7 @@ import { requestContext } from './http/request-context';
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
 
   app.set('trust proxy', env.TRUST_PROXY);
   app.use(requestContext);
@@ -22,6 +23,14 @@ async function bootstrap(): Promise<void> {
     exposedHeaders: ['X-Request-Id', 'Retry-After'],
   });
   app.use(createRateLimiter());
+  app.useBodyParser('json', {
+    limit: '2.5mb',
+    type: (req: IncomingMessage) =>
+      /^\/api\/v1\/imports\/markdown(?:\/|\?|$)/i.test(req.url ?? '') &&
+      /^application\/json\s*(?:;|$)/i.test(req.headers['content-type'] ?? ''),
+  });
+  app.useBodyParser('json', { limit: '100kb' });
+  app.useBodyParser('urlencoded', { extended: true, limit: '100kb' });
   app.use(cookieParser());
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),

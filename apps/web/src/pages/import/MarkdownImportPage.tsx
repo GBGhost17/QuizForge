@@ -125,10 +125,22 @@ export function MarkdownImportPage() {
 
   // Upload .md file from user disk
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files && e.target.files.length > 0 ? e.target.files[0] : null;
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = '';
+
+    if (!/\.md$/i.test(file.name)) {
+      setGlobalError('Chỉ chấp nhận tệp Markdown có đuôi .md.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setGlobalError('Tệp Markdown không được vượt quá 2 MiB.');
+      return;
+    }
 
     const reader = new FileReader();
+    reader.onerror = () => setGlobalError('Không thể đọc tệp Markdown.');
     reader.onload = (event) => {
       const text = event.target?.result as string;
       if (text) {
@@ -334,12 +346,7 @@ export function MarkdownImportPage() {
 
         <div className="flex items-center space-x-2 sm:space-x-3">
           <label className="cursor-pointer">
-            <input
-              type="file"
-              accept=".md,.markdown,text/markdown"
-              className="sr-only"
-              onChange={handleFileUpload}
-            />
+            <input type="file" accept=".md" className="sr-only" onChange={handleFileUpload} />
             <span
               className="inline-flex items-center justify-center font-medium transition-colors cursor-pointer border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 h-8 px-2 sm:px-3 text-xs rounded-md shadow-xs"
               title="Tải tệp .md"
