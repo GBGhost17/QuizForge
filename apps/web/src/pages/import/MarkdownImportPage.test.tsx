@@ -279,6 +279,22 @@ describe('MarkdownImportPage', () => {
     // Tab switches to prompt view
     expect(screen.getByText(/sao chép prompt dưới đây và dán vào chatgpt/i)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /sao chép prompt/i }).length).toBeGreaterThan(0);
+    const prompt = screen.getByText(/Dùng khối mã ```svg cho hình học/).textContent;
+    for (const guideline of [
+      'viewBox',
+      '<script>',
+      '<foreignObject>',
+      '<image>',
+      '<style>',
+      'on*',
+      'xlink:href',
+      '![mô tả](https://...)',
+      'data:',
+      '2 MiB',
+      '````markdown',
+    ]) {
+      expect(prompt).toContain(guideline);
+    }
   });
 
   it('displays warning notice when question count exceeds 20 in GeneratePromptModal', () => {
