@@ -81,6 +81,31 @@ describe('MarkdownMathPreview', () => {
     expect(diagram.querySelector('circle')?.getAttribute('fill')).toBe('#123');
   });
 
+  it('scopes quoted marker references to each diagram and accepts an uppercase SVG fence', async () => {
+    const body = `<defs><marker id="arrow"><path d="M 0 0 L 6 3 L 0 6 Z"/></marker></defs>
+      <line x2="50" marker-end="url('#arrow')" marker-mid='url("#arrow")' marker-start="url('#arrow&quot;)"/>
+      <text font-style="italic">A</text>`;
+    const { findAllByRole } = render(
+      <MarkdownMathPreview
+        content={`${fencedSvg(`<svg>${body}</svg>`)}\n\n\`\`\`SVG\n<svg>${body}</svg>\n\`\`\``}
+      />,
+    );
+    const diagrams = await findAllByRole('img', { name: 'Hình minh họa' });
+    expect(diagrams).toHaveLength(2);
+    const ids = diagrams.map((diagram) => {
+      const id = diagram.querySelector('marker')?.id;
+      const line = diagram.querySelector('line');
+      expect(id).toBeTruthy();
+      expect(id).not.toBe('arrow');
+      expect(line?.getAttribute('marker-end')).toBe(`url(#${id})`);
+      expect(line?.getAttribute('marker-mid')).toBe(`url(#${id})`);
+      expect(line?.getAttribute('marker-start')).toBeNull();
+      expect(diagram.querySelector('text')?.getAttribute('font-style')).toBe('italic');
+      return id;
+    });
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it.each([
     ['empty', ''],
     ['non-SVG', '<div><circle/></div>'],
@@ -177,6 +202,17 @@ describe('MarkdownMathPreview', () => {
     );
     expect(container.querySelector('mfrac')).toBeTruthy();
     expect(container.querySelector('msqrt')).toBeTruthy();
+  });
+
+  it('reserves vertical space for fraction stacks without disabling horizontal scrolling', () => {
+    const { container } = render(
+      <MarkdownMathPreview content={'$\\frac{AD^2}{AB} = \\frac{S_{ADE}}{S_{ABC}}$'} />,
+    );
+    const scrollContainer = container.querySelector('.katex')?.closest('.markdown-content');
+
+    expect(scrollContainer?.classList.contains('overflow-x-auto')).toBe(true);
+    expect(scrollContainer?.classList.contains('has-[.katex]:py-[0.5em]')).toBe(true);
+    expect(scrollContainer?.classList.contains('overflow-y-hidden')).toBe(false);
   });
 
   it('renders display math block equations with KaTeX', () => {
