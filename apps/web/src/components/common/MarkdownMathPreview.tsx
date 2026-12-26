@@ -80,7 +80,8 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
 
   return (
     <div
-      className={`markdown-content max-w-full min-w-0 overflow-x-auto text-sm text-slate-800 dark:text-slate-200 ${className}`}
+      // KaTeX's positioned fraction stacks can extend beyond the line box.
+      className={`markdown-content max-w-full min-w-0 overflow-x-auto has-[.katex]:py-[0.5em] text-sm text-slate-800 dark:text-slate-200 ${className}`}
       data-variant={variant}
     >
       <ReactMarkdown
@@ -141,7 +142,9 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
               code?.type === 'element' &&
               code.tagName === 'code' &&
               Array.isArray(code.properties.className) &&
-              code.properties.className.includes('language-svg') &&
+              code.properties.className.some(
+                (name) => typeof name === 'string' && /^language-svg$/i.test(name),
+              ) &&
               code.children.every((child) => child.type === 'text')
             ) {
               const source = code.children

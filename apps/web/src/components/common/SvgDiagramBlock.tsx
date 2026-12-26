@@ -4,7 +4,7 @@ import DOMPurify from 'dompurify';
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const MAX_SVG_BYTES = 200 * 1024;
 const URL_ATTRIBUTES = ['marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke', 'clip-path'];
-const LOCAL_URL = /^url\(#([a-z_][\w.-]*)\)$/i;
+const LOCAL_URL = /^url\((['"]?)#([a-z_][\w.-]*)\1\)$/i;
 const PAINT = /^(?:[a-z]+|#[\da-f]{3,8}|(?:rgb|rgba|hsl|hsla)\([\d.%+\-, /]+\))$/i;
 const SVG_NUMBER = /^[+-]?(?:\d*\.\d+|\d+\.?\d*)(?:e[+-]?\d+)?$/i;
 
@@ -76,6 +76,7 @@ function sanitizeDiagram(code: string, prefix: string) {
       'stroke-opacity',
       'opacity',
       'font-size',
+      'font-style',
       'font-weight',
       'text-anchor',
       'dominant-baseline',
@@ -150,7 +151,7 @@ function sanitizeDiagram(code: string, prefix: string) {
     for (const attribute of [...URL_ATTRIBUTES, 'stop-color']) {
       const value = element.getAttribute(attribute)?.trim();
       if (value === undefined) continue;
-      const reference = LOCAL_URL.exec(value)?.[1];
+      const reference = LOCAL_URL.exec(value)?.[2];
       const target = reference && ids.get(reference);
       const isPaint = attribute === 'fill' || attribute === 'stroke' || attribute === 'stop-color';
       if (target && attribute !== 'stop-color') {
