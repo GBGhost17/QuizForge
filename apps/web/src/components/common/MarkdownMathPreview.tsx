@@ -5,6 +5,8 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 
+const SvgDiagramBlock = React.lazy(() => import('./SvgDiagramBlock'));
+
 interface MarkdownMathPreviewProps {
   content: string;
   className?: string;
@@ -133,11 +135,32 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
               <span>{children}</span>
             );
           },
-          pre: ({ children }) => (
-            <pre className="max-w-full overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 my-2">
-              {children}
-            </pre>
-          ),
+          pre: ({ children, node }) => {
+            const code = node?.children.length === 1 ? node.children[0] : undefined;
+            if (
+              code?.type === 'element' &&
+              code.tagName === 'code' &&
+              Array.isArray(code.properties.className) &&
+              code.properties.className.includes('language-svg') &&
+              code.children.every((child) => child.type === 'text')
+            ) {
+              const source = code.children
+                .map((child) => (child.type === 'text' ? child.value : ''))
+                .join('');
+              return (
+                <React.Suspense
+                  fallback={<span className="block">Đang tải hình minh họa SVG…</span>}
+                >
+                  <SvgDiagramBlock code={source} />
+                </React.Suspense>
+              );
+            }
+            return (
+              <pre className="max-w-full overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 my-2">
+                {children}
+              </pre>
+            );
+          },
           code: ({ children, className: codeClass, node, ...props }) => {
             const isBlock = node?.position && node.position.start.line !== node.position.end.line;
             return (

@@ -102,7 +102,11 @@ ${includeKaTeX ? '- **Công thức Toán / Khoa học**: Mọi công thức Toá
 
 Hệ thống QuizForge sử dụng trình phân tích cú pháp AST tự động. Hãy tuân thủ cấu trúc sau:
 
-\`\`\`markdown
+- **Hình minh họa**: Dùng khối mã \`\`\`svg cho hình học, trục số, biểu đồ và sơ đồ đơn giản. Dùng một thẻ \`<svg>\` có \`viewBox\`, nền trắng, nét tối và nhãn tiếng Việt ngắn gọn. Chỉ dùng thuộc tính trình bày SVG (ví dụ: \`fill\`, \`stroke\`, \`font-size\`). Không dùng \`<script>\`, \`<foreignObject>\`, \`<image>\`, \`<style>\`, thuộc tính sự kiện \`on*\`, \`href\`/\`xlink:href\` hoặc liên kết ngoài.
+- **Ảnh lưu trữ bên ngoài**: Dùng cú pháp Markdown \`![mô tả](https://...)\`. Không dùng HTML thô hoặc URI base64 \`data:\`.
+- **Tệp nhập**: Dùng UTF-8, đuôi \`.md\`, tối đa 2 MiB. Trong URL của phương án, giữ nguyên \`https://\` nhưng tránh dấu \`//\` bổ sung; chỉ dùng \` // \` để ngăn cách lời giải thích của phương án.
+
+\`\`\`\`markdown
 ---
 title: "${subject || 'Đề kiểm tra'}"
 description: "Bộ câu hỏi tạo tự động bởi AI"
@@ -162,12 +166,12 @@ Tính căn bậc hai số học của 16.
 > modelAnswer: Trình bày chi tiết bài giải mẫu hoàn chỉnh tại đây...
 
 Trình bày nội dung và phương pháp giải quyết vấn đề...
-\`\`\`
+\`\`\`\`
 
 ---
 
 ### 3. YÊU CẦU ĐẦU RA (RẤT QUAN TRỌNG):
-- CHỈ TRẢ VỀ DUY NHẤT một khối mã Markdown bên trong cặp dấu \`\`\`markdown và \`\`\`.
+- CHỈ TRẢ VỀ DUY NHẤT một khối mã Markdown bên trong cặp dấu \`\`\`\`markdown và \`\`\`\`, để các khối \`\`\`svg bên trong không đóng khối Markdown bên ngoài.
 - TUYỆT ĐỐI KHÔNG viết thêm bất kỳ lời chào hỏi, mở đầu, hay kết luận nào ngoài khối mã Markdown.
 - Đảm bảo câu hỏi có tính thực tế, phương án nhiễu hợp lý, không mơ hồ, đáp án chính xác 100%.`;
 }
