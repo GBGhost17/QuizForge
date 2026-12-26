@@ -18,6 +18,31 @@ describe('MarkdownParserService', () => {
     return path.join(__dirname, '../../../test/fixtures/markdown', filename);
   };
 
+  it('preserves Markdown images in prompts and options', async () => {
+    const image = '![Một tam giác](https://example.com/figures//triangle.png)';
+    const result = await service.parse(
+      `## Q1\n> type: SINGLE_CHOICE\n\n${image}\n\n- [x] ${image}\n- [ ] Không có hình`,
+    );
+
+    expect(result.hasErrors).toBe(false);
+    expect(result.questions[0]?.prompt).toBe(image);
+    expect(result.questions[0]?.options?.[0]).toMatchObject({ text: image, explanation: null });
+  });
+
+  it('skips URL slashes but keeps splitting inline option explanations', async () => {
+    const url = 'https://example.com/path//file';
+    const result = await service.parse(
+      `## Q1\n> type: SINGLE_CHOICE\n\nChọn một đáp án.\n\n- [x] ${url}\n- [ ] ${url} // URL khác\n- [ ] Văn bản//Giải thích`,
+    );
+
+    expect(result.hasErrors).toBe(false);
+    expect(result.questions[0]?.options).toMatchObject([
+      { text: url, explanation: null },
+      { text: url, explanation: 'URL khác' },
+      { text: 'Văn bản', explanation: 'Giải thích' },
+    ]);
+  });
+
   it('parses valid markdown fixture with all 5 question types and LaTeX', async () => {
     const content = fs.readFileSync(getFixturePath('valid-all-types.md'), 'utf-8');
     const result = await service.parse(content);

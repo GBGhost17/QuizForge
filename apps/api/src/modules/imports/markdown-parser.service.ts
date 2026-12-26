@@ -14,6 +14,8 @@ interface AstNode {
   value?: string;
   lang?: string;
   url?: string;
+  alt?: string;
+  title?: string | null;
   checked?: boolean | null;
   position?: {
     start: {
@@ -587,10 +589,12 @@ export class MarkdownParserService {
 
       // Check for inline explanation: "Option text // Explanation"
       let explanation: string | null = null;
-      if (rawText.includes('//')) {
-        const parts = rawText.split('//');
-        rawText = parts[0]?.trim() || '';
-        explanation = parts.slice(1).join('//').trim();
+      const separator = Array.from(rawText.matchAll(/\b[a-z][\w+.-]*:\/\/[^\s<>)]*|\/\//gi)).find(
+        (match) => match[0] === '//',
+      );
+      if (separator) {
+        explanation = rawText.slice(separator.index + 2).trim();
+        rawText = rawText.slice(0, separator.index).trim();
       }
 
       if (rawText) {
@@ -746,6 +750,13 @@ export class MarkdownParserService {
         ? node.children.map((child: AstNode) => this.extractTextFromNode(child)).join('')
         : node.value || '';
       return `~~${inner}~~`;
+    }
+    if (node.type === 'image') {
+      const alt = (node.alt ?? '').replace(/[\\[\]]/g, '\\$&');
+      const url = (node.url ?? '').replace(/[\\()<>]/g, '\\$&');
+      const destination = /\s/.test(url) ? `<${url}>` : url;
+      const title = node.title == null ? '' : ` "${node.title.replace(/[\\"]/g, '\\$&')}"`;
+      return `![${alt}](${destination}${title})`;
     }
     if (node.type === 'link') {
       const text = Array.isArray(node.children)

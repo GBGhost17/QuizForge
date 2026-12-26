@@ -1,8 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { afterEach, describe, it, expect } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MarkdownMathPreview } from './MarkdownMathPreview';
 
 describe('MarkdownMathPreview', () => {
+  afterEach(cleanup);
+
   it('renders headings, emphasis, lists, line breaks, and tables', () => {
     const markdown =
       '# Tiêu đề\n\n**đậm** *nghiêng* ~~gạch~~  \ndòng hai\n\n- Một\n- Hai\n\n| Cột |\n| --- |\n| Giá trị |';
@@ -48,6 +50,46 @@ describe('MarkdownMathPreview', () => {
     const { container } = render(<MarkdownMathPreview content="Hello **QuizForge**" />);
     expect(container.textContent).toContain('Hello QuizForge');
     expect(container.querySelector('strong')?.textContent).toBe('QuizForge');
+  });
+
+  it('renders a safe image with accessible text, lazy loading, and responsive sizing', () => {
+    const url = 'https://example.com/triangle.png';
+    const { getByRole } = render(<MarkdownMathPreview content={`![Tam giác](${url})`} />);
+    const image = getByRole('img', { name: 'Tam giác' });
+
+    expect(image.getAttribute('src')).toBe(url);
+    expect(image.getAttribute('loading')).toBe('lazy');
+    expect(image.getAttribute('decoding')).toBe('async');
+    expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect([...image.classList]).toEqual(
+      expect.arrayContaining(['max-w-full', 'h-auto', 'bg-white']),
+    );
+  });
+
+  it.each(['javascript:alert%281%29', 'data:image/png;base64,AA=='])(
+    'blocks an image with unsafe src %s',
+    (src) => {
+      const { queryByRole, getByText } = render(
+        <MarkdownMathPreview content={`![Hình](${src})`} />,
+      );
+      expect(queryByRole('img')).toBeNull();
+      expect(getByText('Không thể tải hình ảnh: Hình')).toBeTruthy();
+    },
+  );
+
+  it('shows a fallback after an image error and retries when the URL changes', () => {
+    const { getByRole, getByText, queryByText, rerender } = render(
+      <MarkdownMathPreview content="![Tam giác](https://example.com/missing.png)" />,
+    );
+
+    fireEvent.error(getByRole('img', { name: 'Tam giác' }));
+    expect(getByText('Không thể tải hình ảnh: Tam giác')).toBeTruthy();
+
+    rerender(<MarkdownMathPreview content="![Tam giác](https://example.com/triangle.png)" />);
+    expect(queryByText('Không thể tải hình ảnh: Tam giác')).toBeNull();
+    expect(getByRole('img', { name: 'Tam giác' }).getAttribute('src')).toBe(
+      'https://example.com/triangle.png',
+    );
   });
 
   it('normalizes decomposed Vietnamese text to NFC', () => {
