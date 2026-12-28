@@ -7,6 +7,7 @@ import { QuestionsModule } from './modules/questions/questions.module';
 import { ImportsModule } from './modules/imports/imports.module';
 import { MediaModule } from './modules/media/media.module';
 import { TestsModule } from './modules/tests/tests.module';
+import { ExportsModule } from './modules/exports/exports.module';
 import { AttemptsModule } from './modules/attempts/attempts.module';
 import { GradingModule } from './modules/grading/grading.module';
 import { ResultsModule } from './modules/results/results.module';
@@ -25,6 +26,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ImportsModule,
     MediaModule,
     TestsModule,
+    ExportsModule,
     GradingModule,
     ResultsModule,
     AttemptsModule,

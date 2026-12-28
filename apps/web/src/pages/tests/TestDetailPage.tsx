@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Ban,
@@ -25,7 +25,14 @@ import { Badge } from '../../components/ui/badge';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
 import { ExpandableDescription } from '../../components/common/ExpandableDescription';
 import { QRCodeModal } from '../../components/tests/QRCodeModal';
-import type { QuestionOption } from '@quizforge/shared-types';
+import type { ExamExportOptions, QuestionOption } from '@quizforge/shared-types';
+import { DEFAULT_EXAM_EXPORT_OPTIONS } from '@quizforge/validation';
+import {
+  ExamDocxButton,
+  ExamExportControls,
+  isValidExamExportOptions,
+} from '../../components/tests/ExamExportControls';
+import { examExportParams } from '../../lib/exam-export-api';
 
 export function TestDetailPage() {
   const { id: testId } = useParams<{ id: string }>();
@@ -41,6 +48,9 @@ export function TestDetailPage() {
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
   const [publishWarning, setPublishWarning] = useState<string | null>(null);
+  const [exportOptions, setExportOptions] = useState<ExamExportOptions>(
+    DEFAULT_EXAM_EXPORT_OPTIONS,
+  );
 
   const publishMutation = usePublishTest();
   const closeMutation = useCloseTest();
@@ -68,6 +78,7 @@ export function TestDetailPage() {
   const isPublished = test.status === 'PUBLISHED';
   const isDraft = test.status === 'DRAFT';
   const isClosed = test.status === 'CLOSED';
+  const canExport = isValidExamExportOptions(exportOptions);
 
   const handleCopyCode = () => {
     if (!session?.joinCode) return;
@@ -180,6 +191,21 @@ export function TestDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport ? (
+              <Link
+                className="inline-flex h-8 items-center rounded-md border border-slate-300 px-3 text-xs font-medium hover:bg-slate-100"
+                to={`/tests/${test.id}/print?${examExportParams(exportOptions)}`}
+              >
+                Xuất PDF / In đề
+              </Link>
+            ) : (
+              <Button size="sm" variant="outline" disabled>
+                Xuất PDF / In đề
+              </Button>
+            )}
+            <ExamDocxButton testId={test.id} options={exportOptions} disabled={!canExport} />
+          </div>
           {isDraft && (
             <>
               <Button
@@ -409,6 +435,14 @@ export function TestDetailPage() {
       )}
 
       {/* Snapshot Questions List (Bản hiển thị KaTeX + Markdown đẹp) */}
+      <div className="rounded-lg border border-slate-200 p-4">
+        <ExamExportControls options={exportOptions} onChange={setExportOptions} />
+        {!canExport && (
+          <p role="alert" className="mt-2 text-sm text-red-600">
+            Nhập số mã đề từ 1 đến 20 và mã đề bắt đầu hợp lệ.
+          </p>
+        )}
+      </div>
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">

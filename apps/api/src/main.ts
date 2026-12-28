@@ -20,7 +20,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
     credentials: true,
-    exposedHeaders: ['X-Request-Id', 'Retry-After'],
+    exposedHeaders: ['X-Request-Id', 'Retry-After', 'Content-Disposition'],
   });
   app.use(createRateLimiter());
   app.useBodyParser('json', {
