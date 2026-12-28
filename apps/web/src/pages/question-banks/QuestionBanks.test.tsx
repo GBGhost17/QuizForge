@@ -234,7 +234,7 @@ describe('Question Banks Feature Integration', () => {
 
       expect(screen.getByRole('heading', { name: /thêm câu hỏi mới/i })).toBeTruthy();
       expect(screen.getByLabelText(/loại câu hỏi/i)).toBeTruthy();
-      expect(screen.getByLabelText(/nội dung câu hỏi/i)).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: /nội dung câu hỏi/i })).toBeTruthy();
     });
   });
 });

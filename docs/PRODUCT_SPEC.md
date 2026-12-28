@@ -28,6 +28,7 @@ Build an approachable, responsive web application for creating, distributing, co
 - Types: SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, ESSAY.
 - Single choice: exactly one correct option; multiple: one or more correct options; T/F: boolean; short answer: accepted normalized variants or manual review; essay: rubric and model answer optional.
 - Support Markdown in prompts and explanations, rendered with sanitization and no executable HTML.
+- In the question editor, use the upload button, drop an image, or paste from the clipboard to insert PNG, JPEG, or WebP images up to 5 MiB into prompts and explanations. To replace an image, update its Markdown reference with a new upload; existing links remain valid (ADR-008).
 - Single- and multiple-choice option text and explanations support multiline Markdown with a live preview in the question editor.
 - Search, filter, pagination; archive/soft delete if referenced by tests.
 - Do not leak correct answers to participants before permitted release.
