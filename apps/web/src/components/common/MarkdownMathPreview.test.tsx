@@ -108,6 +108,16 @@ describe('MarkdownMathPreview', () => {
     expect(katexElement).toBeTruthy();
   });
 
+  it('renders not-equal as one visual glyph while preserving MathML and TeX annotation', () => {
+    const { container } = render(<MarkdownMathPreview content={'$a \\neq b$'} />);
+    const math = container.querySelector('.katex');
+
+    expect(math?.querySelector('annotation')?.textContent).toBe('a \\neq b');
+    expect(math?.querySelector('mo')?.textContent).toBe('≠');
+    expect(math?.querySelector('.rlap')).toBeNull();
+    expect(math?.querySelector('.katex-html')?.textContent).not.toContain('/=');
+  });
+
   it('renders fractions and square roots as KaTeX MathML', () => {
     const { container } = render(
       <MarkdownMathPreview content={'$\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$'} />,

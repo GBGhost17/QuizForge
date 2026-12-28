@@ -38,6 +38,15 @@ const markdownSchema = {
   },
 };
 
+const katexOptions = {
+  trust: false,
+  strict: 'ignore' as const,
+  macros: {
+    // KaTeX 0.19.1's default private-use overlay can display as a separated /=.
+    '\\neq': '\\mathrel{\\char"2260}',
+  },
+};
+
 function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const [failed, setFailed] = React.useState(false);
 
@@ -85,7 +94,7 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[
           [rehypeSanitize, markdownSchema],
-          [rehypeKatex, { trust: false, strict: 'ignore' }],
+          [rehypeKatex, katexOptions],
         ]}
         components={{
           img: ({ src, alt }) => <SafeMarkdownImage key={src} src={src} alt={alt} />,
