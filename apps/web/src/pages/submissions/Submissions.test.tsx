@@ -199,7 +199,7 @@ describe('Grading and results UI (Stage S09)', () => {
     expect(screen.getByRole('button', { name: /Chấm câu này/ })).toBeTruthy();
   });
 
-  it('requires a reason and sends it when feedback changes on a graded answer', async () => {
+  it('requires a reason and sends an explicit null when clearing saved feedback', async () => {
     const gradedDetail: SubmissionDetail = {
       ...mockSubmissionDetail,
       status: 'FINALIZED',
@@ -242,7 +242,7 @@ describe('Grading and results UI (Stage S09)', () => {
     expect(await screen.findByLabelText('Điểm')).toBeTruthy();
     expect(screen.getByLabelText(/Lý do chỉnh điểm/)).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: 'Mới' } });
+    fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /Cập nhật điểm/ }));
     expect(await screen.findByText(/Vui lòng nhập lý do/)).toBeTruthy();
     expect(patchSpy).not.toHaveBeenCalled();
@@ -256,14 +256,14 @@ describe('Grading and results UI (Stage S09)', () => {
         '/answers/answer-1/grade',
         expect.objectContaining({
           score: 8,
-          feedback: 'Mới',
+          feedback: null,
           reason: 'Sửa nhận xét',
         }) as unknown,
       ),
     );
   });
 
-  it('shows released score and correct answers to the student', async () => {
+  it('shows released score, correct answers, and teacher feedback to the student', async () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/results/att-1']}>
@@ -277,6 +277,7 @@ describe('Grading and results UI (Stage S09)', () => {
     expect(await screen.findByText('Kiểm tra Toán giữa kỳ')).toBeTruthy();
     expect(screen.getByText('8')).toBeTruthy();
     expect(screen.getByText(/Đáp án đúng/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Nhận xét của giáo viên' })).toBeTruthy();
     expect(screen.getByText('Làm tốt')).toBeTruthy();
   });
 
@@ -347,7 +348,7 @@ describe('Grading and results UI (Stage S09)', () => {
   );
 
   it.each(['grading', 'result'] as const)(
-    'does not request images when %s is unavailable',
+    'does not show feedback or request images when %s is unavailable',
     async (page) => {
       const get = vi.mocked(apiClient.get).mockResolvedValue({ data: null });
       if (page === 'result') {
@@ -369,6 +370,7 @@ describe('Grading and results UI (Stage S09)', () => {
       await screen.findByText(
         page === 'grading' ? /không có quyền xem/ : 'Kết quả chưa được công bố',
       );
+      expect(screen.queryByText('Làm tốt')).toBeNull();
       expect(get.mock.calls.some(([url]) => url.includes('/media/'))).toBe(false);
     },
   );

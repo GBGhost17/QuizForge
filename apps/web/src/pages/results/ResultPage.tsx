@@ -196,7 +196,7 @@ function ResultQuestionCard({ question }: { question: ResultQuestion }) {
 
       {question.feedback && (
         <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">
-          <span className="font-semibold">Nhận xét: </span>
+          <h3 className="mb-1 font-semibold">Nhận xét của giáo viên</h3>
           <MarkdownMathPreview content={question.feedback} variant="compact" />
         </div>
       )}

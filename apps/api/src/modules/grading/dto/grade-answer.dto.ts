@@ -8,15 +8,20 @@ export class GradeAnswerDto {
   @Max(10000, { message: 'Điểm không được vượt quá 10000' })
   score!: number;
 
-  @ApiPropertyOptional({ example: 'Trình bày rõ ràng, đủ ý', description: 'Nhận xét cho học sinh' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Trình bày rõ ràng, đủ ý',
+    description: 'Nhận xét cho học sinh. Bỏ qua để giữ nguyên, gửi null để xóa.',
+  })
   @IsOptional()
   @IsString({ message: 'Nhận xét phải là chuỗi ký tự' })
   @MaxLength(2000, { message: 'Nhận xét không được vượt quá 2000 ký tự' })
-  feedback?: string;
+  feedback?: string | null;
 
   @ApiPropertyOptional({
     example: 'Điều chỉnh sau khi rà soát rubric',
-    description: 'Lý do bắt buộc khi thay đổi điểm đã chấm',
+    description: 'Lý do bắt buộc khi thay đổi điểm hoặc nhận xét đã chấm',
   })
   @IsOptional()
   @IsString({ message: 'Lý do phải là chuỗi ký tự' })

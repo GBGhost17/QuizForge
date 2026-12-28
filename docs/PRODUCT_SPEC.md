@@ -26,7 +26,7 @@ Build an approachable, responsive web application for creating, distributing, co
 ### FR-B: Question Bank (P0)
 - CRUD banks and questions, ownership, tagging, topic, difficulty, default points, explanation.
 - Types: SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, ESSAY.
-- Single choice: exactly one correct option; multiple: one or more correct options; T/F: boolean; short answer: accepted normalized variants or manual review; essay: rubric and model answer optional.
+- Single choice: exactly one correct option; multiple: one or more correct options; T/F: boolean; short answer: manual grading with reference answers; essay: rubric and model answer optional.
 - Support Markdown in prompts and explanations, rendered with sanitization and no executable HTML.
 - In the question editor, use the upload button, drop an image, or paste from the clipboard to insert PNG, JPEG, or WebP images up to 5 MiB into prompts and explanations. To replace an image, update its Markdown reference with a new upload; existing links remain valid (ADR-008).
 - Single- and multiple-choice option text and explanations support multiline Markdown with a live preview in the question editor.
@@ -61,14 +61,14 @@ Build an approachable, responsive web application for creating, distributing, co
 
 ### FR-F: Grading (P0)
 - Objective types graded deterministically on server; multiple-answer partial credit policy explicitly configurable (default exact match).
-- Short answers: normalize whitespace/case with locale-aware caution; teacher can provide aliases or review manually.
+- Short answers and essays require manual grading for newly graded attempts. Short-answer variants are references, not automatic scoring rules.
 - Essays: manual rubric grading, feedback, audit trail, override history.
 - Release policy: ON_FINALIZATION, AFTER_ALL_GRADED, MANUAL. No premature release.
 - AI-assisted essay scoring P2: opt-in, suggestion only, explain rubric evidence, human approval, no automatic final grades.
 
 ### FR-G: Results and history (P0)
 - Student views only own attempts and results released by policy; teacher views attempts for owned tests.
-- Show total/max points, per-question feedback where allowed, status, timestamps, history.
+- Show total/max points, status, timestamps, history, and saved teacher feedback on each question of a released result.
 - Rankings P1 use finalized eligible scores, documented tie rules, and configurable privacy.
 
 ### FR-H: Live quiz (P1)

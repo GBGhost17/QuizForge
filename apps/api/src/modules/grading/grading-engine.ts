@@ -24,17 +24,12 @@ export interface GradeQuestionInput {
   points: number;
   /** Danh sách đáp án đã khai trong snapshot */
   options: QuestionOption[];
-  /** acceptedAnswers trong rubric cho SHORT_ANSWER (mảng chuỗi) */
-  acceptedAnswers?: string[];
-  /** caseSensitive trong rubric cho SHORT_ANSWER */
-  caseSensitive?: boolean;
   /** Chế độ tính điểm cho MULTIPLE_CHOICE */
   multipleChoiceScoring: 'EXACT_MATCH' | 'PARTIAL_CREDIT';
 }
 
 export interface StudentAnswerInput {
   selectedOptionIds?: string[];
-  textAnswer?: string;
 }
 
 export interface GradeResult {
@@ -42,28 +37,8 @@ export interface GradeResult {
   isAutoGraded: boolean;
   /** true nếu câu trả lời hoàn toàn đúng */
   isCorrect: boolean;
-  /** null = cần chấm tay */
+  /** true nếu cần chấm tay */
   needsManualReview: boolean;
-}
-
-// ---------------------------------------------------------
-// HELPER: Normalize SHORT_ANSWER
-// ---------------------------------------------------------
-
-/**
- * Chuẩn hóa chuỗi trả lời để so sánh:
- * - Unicode NFC
- * - trim()
- * - gộp nhiều khoảng trắng liên tiếp thành 1 dấu cách
- * - toLowerCase() nếu caseSensitive = false
- * Giữ nguyên dấu tiếng Việt (ă, â, ô, ơ, ư, đ, và các dấu huyền/sắc/nặng/hỏi/ngã).
- */
-export function normalizeShortAnswer(text: string, caseSensitive: boolean): string {
-  let result = text.normalize('NFC').trim().replace(/\s+/g, ' ');
-  if (!caseSensitive) {
-    result = result.toLowerCase();
-  }
-  return result;
 }
 
 // ---------------------------------------------------------
@@ -159,42 +134,6 @@ function gradeTrueFalse(
   };
 }
 
-/**
- * Chấm điểm SHORT_ANSWER:
- * - So sánh với acceptedAnswers. Nếu không có acceptedAnswers → manual review.
- */
-function gradeShortAnswer(
-  textAnswer: string | undefined,
-  acceptedAnswers: string[] | undefined,
-  options: QuestionOption[],
-  caseSensitive: boolean,
-  points: number,
-): GradeResult {
-  const accepted =
-    acceptedAnswers && acceptedAnswers.length > 0
-      ? acceptedAnswers
-      : options.filter((option) => option.isCorrect).map((option) => option.text);
-
-  if (accepted.length === 0) {
-    return {
-      score: 0,
-      isAutoGraded: false,
-      isCorrect: false,
-      needsManualReview: true,
-    };
-  }
-
-  const normalized = normalizeShortAnswer(textAnswer ?? '', caseSensitive);
-  const isCorrect = accepted.some((ans) => normalizeShortAnswer(ans, caseSensitive) === normalized);
-
-  return {
-    score: isCorrect ? points : 0,
-    isAutoGraded: true,
-    isCorrect,
-    needsManualReview: false,
-  };
-}
-
 // ---------------------------------------------------------
 // MAIN ENTRY POINT
 // ---------------------------------------------------------
@@ -207,7 +146,6 @@ export function gradeQuestion(
   answer: StudentAnswerInput,
 ): GradeResult {
   const selectedIds = answer.selectedOptionIds ?? [];
-  const textAnswer = answer.textAnswer;
 
   switch (question.type) {
     case 'SINGLE_CHOICE':
@@ -225,23 +163,7 @@ export function gradeQuestion(
       return gradeTrueFalse(question.options, selectedIds, question.points);
 
     case 'SHORT_ANSWER':
-      return gradeShortAnswer(
-        textAnswer,
-        question.acceptedAnswers,
-        question.options,
-        question.caseSensitive ?? false,
-        question.points,
-      );
-
     case 'ESSAY':
-      // Essay luôn cần manual review
-      return {
-        score: 0,
-        isAutoGraded: false,
-        isCorrect: false,
-        needsManualReview: true,
-      };
-
     default:
       return {
         score: 0,

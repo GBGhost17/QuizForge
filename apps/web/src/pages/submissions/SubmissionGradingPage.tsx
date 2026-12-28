@@ -226,17 +226,14 @@ function AnswerCard({
       return;
     }
 
-    const nextFeedback = feedback.trim() || undefined;
+    const nextFeedback = feedback.trim() || null;
+    const feedbackChanged = (answer.feedback?.trim() || null) !== nextFeedback;
     const hasPriorGrade = answer.score != null;
     const scoreChanged =
       hasPriorGrade && Math.abs((answer.score ?? 0) - numericScore) > Number.EPSILON;
-    const feedbackChanged = hasPriorGrade && (answer.feedback ?? '') !== (nextFeedback ?? '');
-
-    const dto: GradeAnswerDto = {
-      score: numericScore,
-      feedback: nextFeedback,
-    };
-    if (scoreChanged || feedbackChanged) {
+    const dto: GradeAnswerDto = { score: numericScore };
+    if (feedbackChanged) dto.feedback = nextFeedback;
+    if (scoreChanged || (hasPriorGrade && feedbackChanged)) {
       if (!reason.trim()) {
         setError('Vui lòng nhập lý do khi thay đổi điểm hoặc nhận xét đã chấm.');
         return;
