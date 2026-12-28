@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
 import { CreateQuestionSchema } from '@quizforge/validation';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -7,6 +7,7 @@ import { Input } from '../ui/input';
 import { Alert, AlertDescription } from '../ui/alert';
 import { MarkdownMathPreview } from '../common/MarkdownMathPreview';
 import { useCheckDuplicates } from '../../hooks/useQuestions';
+import { uploadQuestionImage } from '../../lib/media-api';
 import type {
   CreateQuestionDto,
   Difficulty,
@@ -23,6 +24,9 @@ interface QuestionEditorModalProps {
   isLoading?: boolean;
   bankId?: string;
 }
+
+type ImageField = 'prompt' | 'explanation';
+type ImageInsertion = { field: ImageField; start: number; end: number };
 
 export function QuestionEditorModal({
   isOpen,
@@ -63,6 +67,125 @@ export function QuestionEditorModal({
   const [criteria, setCriteria] = useState<Array<{ description: string; points: number }>>([]);
 
   const [error, setError] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [imageAlt, setImageAlt] = useState('Hình ảnh');
+  const uploadInProgressRef = useRef<symbol | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const explanationRef = useRef<HTMLTextAreaElement>(null);
+  const pickerInsertionRef = useRef<ImageInsertion | null>(null);
+  const restoreFocusRef = useRef<{ editor: HTMLTextAreaElement; position: number } | null>(null);
+  const imageControlsDisabled = isUploadingImage || isLoading || isCheckingDuplicates;
+
+  const imageInsertion = (field: ImageField, useSelection = false): ImageInsertion => {
+    const editor = field === 'prompt' ? promptRef.current : explanationRef.current;
+    if (editor && (useSelection || editor.ownerDocument.activeElement === editor)) {
+      return { field, start: editor.selectionStart, end: editor.selectionEnd };
+    }
+    const end = (field === 'prompt' ? prompt : explanation).length;
+    return { field, start: end, end };
+  };
+
+  const uploadAndInsert = async (file: File, { field, start, end }: ImageInsertion) => {
+    if (uploadInProgressRef.current || imageControlsDisabled) return;
+    const request = Symbol();
+    uploadInProgressRef.current = request;
+    const editor = field === 'prompt' ? promptRef.current : explanationRef.current;
+    const value = field === 'prompt' ? prompt : explanation;
+    setIsUploadingImage(true);
+    setUploadMessage('Đang tải ảnh lên…');
+    setUploadError('');
+    try {
+      const asset = await uploadQuestionImage(file);
+      if (uploadInProgressRef.current !== request) return;
+      const alt = (imageAlt.trim() || 'Hình ảnh').replace(/[\\[\]]/g, '\\$&');
+      const markdown = `![${alt}](${asset.url})`;
+      const prefix = value.slice(0, start);
+      const suffix = value.slice(end);
+      const separatorBefore =
+        prefix && !prefix.endsWith('\n\n') ? (prefix.endsWith('\n') ? '\n' : '\n\n') : '';
+      const separatorAfter =
+        suffix && !suffix.startsWith('\n\n') ? (suffix.startsWith('\n') ? '\n' : '\n\n') : '';
+      const inserted = `${separatorBefore}${markdown}${separatorAfter}`;
+      const next = `${prefix}${inserted}${suffix}`;
+      if (field === 'prompt') setPrompt(next);
+      else setExplanation(next);
+      setUploadMessage('Đã tải ảnh lên và chèn vào bản nháp.');
+      if (editor) restoreFocusRef.current = { editor, position: prefix.length + inserted.length };
+    } catch (failure) {
+      if (uploadInProgressRef.current === request) {
+        setUploadMessage('');
+        setUploadError(failure instanceof Error ? failure.message : 'Tải ảnh thất bại.');
+      }
+    } finally {
+      if (uploadInProgressRef.current === request) {
+        setIsUploadingImage(false);
+        uploadInProgressRef.current = null;
+      }
+    }
+  };
+
+  const handleImagePaste = (
+    event: React.ClipboardEvent<HTMLTextAreaElement>,
+    field: ImageField,
+  ) => {
+    const file =
+      Array.from(event.clipboardData.items)
+        .find((item) => item.kind === 'file' && item.type.startsWith('image/'))
+        ?.getAsFile() ??
+      Array.from(event.clipboardData.files ?? []).find((item) => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    void uploadAndInsert(file, imageInsertion(field, true));
+  };
+
+  const chooseImage = (field: ImageField) => {
+    pickerInsertionRef.current = imageInsertion(field);
+    uploadInputRef.current?.click();
+  };
+
+  const handleImageSelection = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    const insertion = pickerInsertionRef.current;
+    event.currentTarget.value = '';
+    pickerInsertionRef.current = null;
+    if (file && insertion) void uploadAndInsert(file, insertion);
+  };
+
+  const handleImageDrop = (event: React.DragEvent<HTMLDivElement>, field: ImageField) => {
+    const file = Array.from(event.dataTransfer.files).find((item) =>
+      item.type.startsWith('image/'),
+    );
+    if (!file) return;
+    event.preventDefault();
+    void uploadAndInsert(file, imageInsertion(field));
+  };
+
+  const imageButton = (field: ImageField, label: string) => (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      leftIcon={
+        isUploadingImage ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <ImagePlus className="h-4 w-4" />
+        )
+      }
+      onMouseDown={(event) => {
+        const editor = field === 'prompt' ? promptRef.current : explanationRef.current;
+        if (editor && editor.ownerDocument.activeElement === editor) event.preventDefault();
+      }}
+      onClick={() => chooseImage(field)}
+      disabled={imageControlsDisabled}
+      aria-label={label}
+    >
+      Tải ảnh lên
+    </Button>
+  );
 
   useEffect(() => {
     if (questionToEdit) {
@@ -132,7 +255,24 @@ export function QuestionEditorModal({
     }
     setError(null);
     setDuplicateWarning(null);
+    setIsUploadingImage(false);
+    setUploadMessage('');
+    setUploadError('');
+    setImageAlt('Hình ảnh');
+    return () => {
+      uploadInProgressRef.current = null;
+      pickerInsertionRef.current = null;
+      restoreFocusRef.current = null;
+    };
   }, [questionToEdit, isOpen]);
+
+  useEffect(() => {
+    if (isUploadingImage || !restoreFocusRef.current) return;
+    const { editor, position } = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    editor.focus();
+    editor.setSelectionRange(position, position);
+  }, [isUploadingImage, prompt, explanation]);
 
   // When type changes, configure initial options
   const handleTypeChange = (newType: QuestionType) => {
@@ -231,6 +371,7 @@ export function QuestionEditorModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadInProgressRef.current) return;
     setError(null);
 
     const tags = tagsInput
@@ -327,6 +468,7 @@ export function QuestionEditorModal({
   };
 
   const handleDismissWarningAndSubmit = async () => {
+    if (uploadInProgressRef.current) return;
     setDuplicateWarning(null);
     const tags = tagsInput
       .split(',')
@@ -460,6 +602,7 @@ export function QuestionEditorModal({
                 size="sm"
                 onClick={() => setDuplicateWarning(null)}
                 className="text-xs border-amber-300 hover:bg-amber-100"
+                disabled={isUploadingImage}
               >
                 Loại bỏ & Chỉnh sửa lại nội dung
               </Button>
@@ -468,7 +611,8 @@ export function QuestionEditorModal({
                 size="sm"
                 onClick={handleDismissWarningAndSubmit}
                 className="text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                isLoading={isLoading}
+                isLoading={isLoading || isUploadingImage}
+                disabled={isUploadingImage}
               >
                 Bỏ qua cảnh báo & Vẫn lưu câu này
               </Button>
@@ -476,7 +620,49 @@ export function QuestionEditorModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4 overflow-y-auto pr-2 flex-1">
+        <form
+          onSubmit={handleSubmit}
+          onDragOver={(event) => {
+            if (Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) {
+              event.preventDefault();
+            }
+          }}
+          onDrop={(event) => {
+            if (event.dataTransfer.files.length) event.preventDefault();
+          }}
+          className="mt-4 space-y-4 overflow-y-auto pr-2 flex-1"
+        >
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            tabIndex={-1}
+            className="sr-only"
+            aria-label="Chọn ảnh PNG, JPEG hoặc WebP để tải lên"
+            onChange={handleImageSelection}
+            disabled={imageControlsDisabled}
+          />
+          <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-slate-600">
+              Văn bản thay thế cho ảnh
+              <input
+                aria-label="Văn bản thay thế cho ảnh"
+                value={imageAlt}
+                onChange={(event) => setImageAlt(event.target.value)}
+                disabled={imageControlsDisabled}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              />
+            </label>
+            <p role="status" className="min-h-5 basis-full text-xs text-slate-600">
+              {uploadMessage}
+            </p>
+            {uploadError && (
+              <p role="alert" className="basis-full text-xs text-rose-700">
+                {uploadError}
+              </p>
+            )}
+          </div>
+
           {/* Question Type & Difficulty */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -518,24 +704,32 @@ export function QuestionEditorModal({
           </div>
 
           {/* Prompt */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
+          <div
+            className="space-y-1 rounded-lg focus-within:ring-2 focus-within:ring-indigo-500"
+            onDrop={(event) => handleImageDrop(event, 'prompt')}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="q-prompt" className="block text-sm font-medium text-slate-700">
                 Nội dung câu hỏi (hỗ trợ KaTeX / Markdown) <span className="text-rose-500">*</span>
               </label>
-              {prompt && (
-                <span className="text-xs text-indigo-600 font-medium">Hỗ trợ KaTeX & Markdown</span>
-              )}
+              {imageButton('prompt', 'Tải ảnh lên cho nội dung câu hỏi')}
             </div>
             <textarea
               id="q-prompt"
+              ref={promptRef}
               rows={3}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600 font-mono"
               placeholder="Nhập nội dung câu hỏi (sử dụng $...$ hoặc $$...$$ cho công thức toán)..."
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
+              onPaste={(event) => handleImagePaste(event, 'prompt')}
+              readOnly={isUploadingImage}
+              aria-describedby="q-prompt-image-help"
               required
             />
+            <p id="q-prompt-image-help" className="text-xs text-slate-500">
+              Kéo ảnh vào đây hoặc dán ảnh để chèn vào câu hỏi.
+            </p>
             {prompt.trim() && (
               <div className="rounded-lg border border-indigo-100 bg-indigo-50/30 p-2.5 text-xs text-slate-800">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-600 block mb-1">
@@ -781,18 +975,31 @@ export function QuestionEditorModal({
           </div>
 
           {/* Explanation */}
-          <div className="space-y-1">
-            <label htmlFor="q-explanation" className="block text-sm font-medium text-slate-700">
-              Lời giải chi tiết / Giải thích (Tùy chọn)
-            </label>
+          <div
+            className="space-y-1 rounded-lg focus-within:ring-2 focus-within:ring-indigo-500"
+            onDrop={(event) => handleImageDrop(event, 'explanation')}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="q-explanation" className="block text-sm font-medium text-slate-700">
+                Lời giải chi tiết / Giải thích (Tùy chọn)
+              </label>
+              {imageButton('explanation', 'Tải ảnh lên cho lời giải')}
+            </div>
             <textarea
               id="q-explanation"
+              ref={explanationRef}
               rows={2}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600 font-mono"
               placeholder="Hiển thị cho học sinh sau khi hoàn thành bài thi hoặc trong chế độ luyện tập (hỗ trợ KaTeX)..."
               value={explanation}
               onChange={(e) => setExplanation(e.target.value)}
+              onPaste={(event) => handleImagePaste(event, 'explanation')}
+              readOnly={isUploadingImage}
+              aria-describedby="q-explanation-image-help"
             />
+            <p id="q-explanation-image-help" className="text-xs text-slate-500">
+              Kéo ảnh vào đây hoặc dán ảnh để chèn vào lời giải.
+            </p>
             {explanation.trim() && (
               <div className="rounded-lg border border-amber-200/60 bg-amber-50/40 p-2.5 text-xs text-slate-800">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 block mb-1">
@@ -808,15 +1015,15 @@ export function QuestionEditorModal({
               type="button"
               variant="outline"
               onClick={onClose}
-              disabled={isLoading || isCheckingDuplicates}
+              disabled={isLoading || isCheckingDuplicates || isUploadingImage}
             >
               Hủy
             </Button>
             <Button
               type="submit"
               variant="primary"
-              isLoading={isLoading || isCheckingDuplicates}
-              disabled={isLoading || isCheckingDuplicates}
+              isLoading={isLoading || isCheckingDuplicates || isUploadingImage}
+              disabled={isLoading || isCheckingDuplicates || isUploadingImage}
             >
               {isCheckingDuplicates
                 ? 'Đang kiểm tra trùng...'

@@ -69,6 +69,17 @@ describe('API Client Interceptors', () => {
     }
   });
 
+  it('preserves multipart FormData without forcing JSON Content-Type', async () => {
+    useAuthStore.getState().setAccessToken('media-token');
+    const body = new FormData();
+    body.append('file', new File(['image'], 'diagram.png', { type: 'image/png' }));
+    const response = await apiClient.post('/media', body);
+
+    expect(response.config.data).toBe(body);
+    expect(response.config.headers.toJSON()['Content-Type']).toBeUndefined();
+    expect(response.config.headers.get('Authorization')).toBe('Bearer media-token');
+  });
+
   it('clears auth on 401 when refresh request fails', async () => {
     useAuthStore.getState().setAccessToken('expired-token');
 

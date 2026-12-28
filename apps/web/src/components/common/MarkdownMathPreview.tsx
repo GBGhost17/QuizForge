@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { API_BASE_URL } from '../../lib/api-client';
 
 const SvgDiagramBlock = React.lazy(() => import('./SvgDiagramBlock'));
 
@@ -37,8 +38,26 @@ const markdownSchema = {
   protocols: {
     ...defaultSchema.protocols,
     href: ['http', 'https', 'mailto'],
+    src: ['http', 'https'],
   },
 };
+
+function imageUrl(src: string): string {
+  if (
+    !/^\/api\/v1\/media\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(src)
+  ) {
+    return src;
+  }
+  try {
+    const apiUrl = new URL(API_BASE_URL, window.location.origin);
+    if (/^https?:$/.test(apiUrl.protocol) && apiUrl.origin !== window.location.origin) {
+      return `${apiUrl.origin}${src}`;
+    }
+  } catch {
+    // Keep the canonical same-origin path if the configured base is not a URL.
+  }
+  return src;
+}
 
 function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const [failed, setFailed] = React.useState(false);
@@ -53,7 +72,7 @@ function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 
   return (
     <img
-      src={src}
+      src={imageUrl(src)}
       alt={alt ?? ''}
       loading="lazy"
       decoding="async"

@@ -33,6 +33,10 @@ export const apiClient = axios.create({
 // -------------------------------------------------------------
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    if (config.data instanceof FormData) {
+      // Let the browser set the multipart boundary, including when Axios retries the request.
+      config.headers.setContentType(false);
+    }
     const accessToken = useAuthStore.getState().accessToken;
     if (accessToken && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${accessToken}`;

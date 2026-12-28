@@ -1,9 +1,19 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MarkdownMathPreview } from './MarkdownMathPreview';
 
+const apiConfig = vi.hoisted(() => ({ baseUrl: '/api/v1' }));
+vi.mock('../../lib/api-client', () => ({
+  get API_BASE_URL() {
+    return apiConfig.baseUrl;
+  },
+}));
+
 describe('MarkdownMathPreview', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    apiConfig.baseUrl = '/api/v1';
+  });
 
   it('renders headings, emphasis, lists, line breaks, and tables', () => {
     const markdown =
@@ -154,14 +164,27 @@ describe('MarkdownMathPreview', () => {
     );
   });
 
-  it.each(['javascript:alert%281%29', 'data:image/png;base64,AA=='])(
-    'blocks an image with unsafe src %s',
+  it.each([
+    ['/api/v1', ''],
+    ['https://api.example.com/api/v1', 'https://api.example.com'],
+    ['data:text/plain,invalid', ''],
+  ])('renders a safe media image with API base %s', (baseUrl, origin) => {
+    apiConfig.baseUrl = baseUrl;
+    const id = 'd9428888-122b-422b-9222-7bfeb029343b';
+    const { getByRole } = render(<MarkdownMathPreview content={`![Sơ đồ](/api/v1/media/${id})`} />);
+    expect(getByRole('img', { name: 'Sơ đồ' }).getAttribute('src')).toBe(
+      `${origin}/api/v1/media/${id}`,
+    );
+  });
+
+  it.each(['javascript:alert%281%29', 'vbscript:msgbox%281%29', 'data:image/png;base64,AA=='])(
+    'does not render an image for unsafe scheme %s',
     (src) => {
       const { queryByRole, getByText } = render(
-        <MarkdownMathPreview content={`![Hình](${src})`} />,
+        <MarkdownMathPreview content={`![Unsafe](${src})`} />,
       );
       expect(queryByRole('img')).toBeNull();
-      expect(getByText('Không thể tải hình ảnh: Hình')).toBeTruthy();
+      expect(getByText('Không thể tải hình ảnh: Unsafe')).toBeTruthy();
     },
   );
 
