@@ -43,6 +43,20 @@ describe('MarkdownParserService', () => {
     ]);
   });
 
+  it('preserves image alt text with // and splits an explanation after the image', async () => {
+    const image = '![Hình AB // CD](/api/v1/media/abc)';
+    const escapedAlt = '![Hình \\[AB\\] // CD](https://example.com/path//diagram.png)';
+    const result = await service.parse(
+      `## Q1\n> type: SINGLE_CHOICE\n\nChọn một đáp án.\n\n- [x] ${image} // Giải thích\n- [ ] ${escapedAlt}`,
+    );
+
+    expect(result.hasErrors).toBe(false);
+    expect(result.questions[0]?.options).toMatchObject([
+      { text: image, explanation: 'Giải thích' },
+      { text: escapedAlt, explanation: null },
+    ]);
+  });
+
   it('parses valid markdown fixture with all 5 question types and LaTeX', async () => {
     const content = fs.readFileSync(getFixturePath('valid-all-types.md'), 'utf-8');
     const result = await service.parse(content);

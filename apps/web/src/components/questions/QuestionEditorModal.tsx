@@ -77,8 +77,18 @@ export function QuestionEditorModal({
       if (questionToEdit.type === 'TRUE_FALSE') {
         const correctOpt = questionToEdit.options.find((o) => o.isCorrect)?.text || 'Đúng';
         setOptions([
-          { text: 'Đúng', isCorrect: correctOpt === 'Đúng' },
-          { text: 'Sai', isCorrect: correctOpt === 'Sai' },
+          {
+            text: 'Đúng',
+            isCorrect: correctOpt === 'Đúng',
+            explanation:
+              questionToEdit.options.find((o) => o.text === 'Đúng')?.explanation || undefined,
+          },
+          {
+            text: 'Sai',
+            isCorrect: correctOpt === 'Sai',
+            explanation:
+              questionToEdit.options.find((o) => o.text === 'Sai')?.explanation || undefined,
+          },
         ]);
       } else if (questionToEdit.type === 'SHORT_ANSWER') {
         const variants = questionToEdit.rubric?.acceptedAnswers ||
@@ -157,12 +167,10 @@ export function QuestionEditorModal({
     setOptions(options.filter((_, idx) => idx !== index));
   };
 
-  const handleOptionTextChange = (index: number, text: string) => {
-    const updated = [...options];
-    if (updated[index]) {
-      updated[index].text = text;
-      setOptions(updated);
-    }
+  const handleOptionChange = (index: number, field: 'text' | 'explanation', value: string) => {
+    setOptions((prev) =>
+      prev.map((opt, idx) => (idx === index ? { ...opt, [field]: value } : opt)),
+    );
   };
 
   const handleSingleChoiceCorrect = (index: number) => {
@@ -554,7 +562,7 @@ export function QuestionEditorModal({
             {(type === 'SINGLE_CHOICE' || type === 'MULTIPLE_CHOICE') && (
               <div className="space-y-2">
                 {options.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-3">
+                  <div key={idx} className="flex items-start gap-3">
                     <input
                       type={type === 'SINGLE_CHOICE' ? 'radio' : 'checkbox'}
                       name="correct-option"
@@ -564,18 +572,35 @@ export function QuestionEditorModal({
                           ? handleSingleChoiceCorrect(idx)
                           : handleMultipleChoiceCorrect(idx)
                       }
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      className="mt-2 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                       title={opt.isCorrect ? 'Đáp án đúng' : 'Đánh dấu đáp án đúng'}
                       aria-label={`Lựa chọn ${idx + 1} đúng`}
                     />
-                    <input
-                      type="text"
-                      value={opt.text}
-                      onChange={(e) => handleOptionTextChange(idx, e.target.value)}
-                      placeholder={`Lựa chọn ${String.fromCharCode(65 + idx)}...`}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600"
-                      required
-                    />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <textarea
+                        aria-label={`Nội dung lựa chọn ${idx + 1}`}
+                        rows={2}
+                        value={opt.text}
+                        onChange={(e) => handleOptionChange(idx, 'text', e.target.value)}
+                        placeholder={`Lựa chọn ${String.fromCharCode(65 + idx)}...`}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600"
+                        required
+                      />
+                      {opt.text.trim() && (
+                        <MarkdownMathPreview content={opt.text} variant="compact" />
+                      )}
+                      <textarea
+                        aria-label={`Giải thích lựa chọn ${idx + 1}`}
+                        rows={2}
+                        value={opt.explanation ?? ''}
+                        onChange={(e) => handleOptionChange(idx, 'explanation', e.target.value)}
+                        placeholder="Giải thích (không bắt buộc)"
+                        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600"
+                      />
+                      {opt.explanation?.trim() && (
+                        <MarkdownMathPreview content={opt.explanation} variant="compact" />
+                      )}
+                    </div>
                     {options.length > 2 && (
                       <button
                         type="button"
@@ -603,27 +628,32 @@ export function QuestionEditorModal({
 
             {/* TRUE_FALSE */}
             {type === 'TRUE_FALSE' && (
-              <div className="flex gap-6 py-2">
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="tf-correct"
-                    checked={options[0]?.isCorrect}
-                    onChange={() => handleSingleChoiceCorrect(0)}
-                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  Đúng
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="tf-correct"
-                    checked={options[1]?.isCorrect}
-                    onChange={() => handleSingleChoiceCorrect(1)}
-                    className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  Sai
-                </label>
+              <div className="space-y-3 py-2">
+                {options.slice(0, 2).map((opt, idx) => (
+                  <div key={opt.text} className="space-y-2">
+                    <label className="flex items-center gap-2 cursor-pointer font-medium text-sm text-slate-700">
+                      <input
+                        type="radio"
+                        name="tf-correct"
+                        checked={opt.isCorrect}
+                        onChange={() => handleSingleChoiceCorrect(idx)}
+                        className="h-4 w-4 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      {opt.text}
+                    </label>
+                    <textarea
+                      aria-label={`Giải thích lựa chọn ${idx + 1}`}
+                      rows={2}
+                      value={opt.explanation ?? ''}
+                      onChange={(e) => handleOptionChange(idx, 'explanation', e.target.value)}
+                      placeholder="Giải thích (không bắt buộc)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-1 focus:ring-indigo-600"
+                    />
+                    {opt.explanation?.trim() && (
+                      <MarkdownMathPreview content={opt.explanation} variant="compact" />
+                    )}
+                  </div>
+                ))}
               </div>
             )}
 
