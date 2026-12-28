@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Clock, FileText, XCircle } from 'lucide-react';
 import { useResultDetail } from '../../hooks/useGrading';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
+import { AnswerImageGallery } from '../../components/common/AnswerImageGallery';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
@@ -22,7 +23,7 @@ export const ResultPage: React.FC = () => {
     );
   }
 
-  if (error || !result) {
+  if (error || !result || result.status !== 'RELEASED') {
     return (
       <Card className="max-w-2xl mx-auto p-8 text-center text-slate-600">
         <FileText className="w-12 h-12 text-slate-300 mx-auto mb-3" />
@@ -185,6 +186,13 @@ function ResultQuestionCard({ question }: { question: ResultQuestion }) {
           <p className="text-sm text-slate-800 whitespace-pre-line">{question.textAnswer}</p>
         </div>
       )}
+
+      {(question.questionType === 'ESSAY' || question.questionType === 'SHORT_ANSWER') &&
+        !!question.attachments?.length && (
+          <div className="mt-3">
+            <AnswerImageGallery mediaIds={question.attachments.map(({ mediaId }) => mediaId)} />
+          </div>
+        )}
 
       {question.feedback && (
         <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900">

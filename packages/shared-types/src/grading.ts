@@ -1,5 +1,5 @@
 import type { QuestionType } from './question-bank';
-import type { AttemptStatus } from './attempt';
+import type { AnswerImageAttachment, AttemptStatus } from './attempt';
 
 // ---------------------------------------------------------
 // ENUMS / LITERAL TYPES
@@ -60,6 +60,7 @@ export interface SubmissionAnswer {
   selectedOptionIds?: string[] | null;
   /** Câu trả lời tự luận */
   textAnswer?: string | null;
+  attachments?: AnswerImageAttachment[];
   isAutoGraded: boolean;
   score?: number | null;
   feedback?: string | null;
@@ -162,6 +163,7 @@ export interface ResultQuestion {
   /** Câu trả lời học sinh đã chọn */
   selectedOptionIds?: string[] | null;
   textAnswer?: string | null;
+  attachments?: AnswerImageAttachment[];
   score?: number | null;
   feedback?: string | null;
   isAutoGraded: boolean;

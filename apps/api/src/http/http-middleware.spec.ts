@@ -128,6 +128,8 @@ describe('rate limiting', () => {
     await api.get(mediaAssetPath).expect(429);
     await api.head(mediaAssetPath).expect(429);
     await api.post(mediaPath).expect(429);
+    await api.get(`${mediaPath}/answer-attachments/${userId}`).expect(429);
+    await api.post(`${mediaPath}/answer-attachments`).expect(429);
     await api.get(authPath).expect(429);
     await api.get(generalPath).expect(429);
   });

@@ -59,3 +59,11 @@ Email delivery, guest identity, exact import grammar, hosting, timeouts, data re
 **Consequences:** Every running API instance may poll, with duplicate work prevented by the conditional database update. No schema migration or scheduler dependency is required. Process-local overlap is suppressed, while PostgreSQL row updates protect across instances.
 Attempts with `expiresAt = null` are excluded from the expiration query and remain `IN_PROGRESS` until the student submits or the teacher closes the test; while the test remains open, they block `AFTER_ALL_GRADED` release. The timeout policy for these attempts remains part of the unresolved timeout Open Decision above.
 **Alternatives:** Student re-entry or teacher-close-only expiry (rejected: can deadlock release); excluding `IN_PROGRESS` from release checks (rejected: bypasses required grading); adding a scheduler dependency or external queue (rejected: unnecessary for the current modular monolith).
+
+## ADR-009 — Private answer image attachments
+
+**Status:** Accepted.
+**Context:** Student answer images need different access rules from immutable public question media (ADR-008).
+**Decision:** Reuse the media validator and storage adapter, but mark answer images private at upload. Authorize reads for the uploader or through an existing attachment to an attempt for an owned test; never serve these assets through the public route. An ordered association on `Answer` bounds the list in PostgreSQL and is replaced under the same attempt lock as autosave. Changes to image lists stop at the attempt deadline; legacy text-only saves and result release retain their existing behavior.
+**Consequences:** Unattached uploads remain private to their owner. The migration is additive. Do not mix with pre-attachment API instances while private uploads exist: older versions do not check the visibility flag on the public media route. For rollback, disable media serving or retain the private visibility check before reverting other application logic; keep metadata and files intact.
+**Alternatives:** Reusing public asset IDs for answers was rejected because those assets are intentionally shareable and may already be cached.

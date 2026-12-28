@@ -279,4 +279,112 @@ describe('Grading and results UI (Stage S09)', () => {
     expect(screen.getByText(/Đáp án đúng/)).toBeTruthy();
     expect(screen.getByText('Làm tốt')).toBeTruthy();
   });
+
+  it.each(['grading', 'result'] as const)(
+    'shows ordered private images with zoom on %s',
+    async (page) => {
+      queryClient.setQueryDefaults(['grading', 'submission'], { staleTime: Infinity });
+      queryClient.setQueryDefaults(['results', 'detail'], { staleTime: Infinity });
+      const attachments = ['second-upload', 'first-upload'].map((mediaId) => ({
+        mediaId,
+        url: 'https://untrusted.invalid/image',
+      }));
+      queryClient.setQueryData(['grading', 'submission', 'test-1', 'att-1'], {
+        ...mockSubmissionDetail,
+        answers: mockSubmissionDetail.answers.map((answer) => ({ ...answer, attachments })),
+      });
+      queryClient.setQueryData(['results', 'detail', 'att-1'], {
+        ...mockResult,
+        questions: mockResult.questions.flatMap((question) => [
+          { ...question, attachments: [{ mediaId: 'objective', url: '' }] },
+          {
+            ...question,
+            snapshotId: 'snap-2',
+            questionType: 'SHORT_ANSWER',
+            options: [],
+            attachments,
+          },
+        ]),
+      });
+      const get = vi.mocked(apiClient.get).mockResolvedValue({ data: new Blob(['image']) });
+      const originalURL = URL;
+      const revokeObjectURL = vi.fn();
+      let image = 0;
+      vi.stubGlobal(
+        'URL',
+        class extends originalURL {
+          static override createObjectURL() {
+            return `blob:private-${++image}`;
+          }
+          static override revokeObjectURL = revokeObjectURL;
+        },
+      );
+      const view = renderAttachmentPage(page);
+      try {
+        expect(await screen.findByRole('img', { name: 'Ảnh đính kèm 1' })).toBeTruthy();
+        expect(screen.getByRole('img', { name: 'Ảnh đính kèm 2' })).toBeTruthy();
+        expect(
+          get.mock.calls.filter(([url]) => url.includes('/media/')).map(([url]) => url),
+        ).toEqual(attachments.map(({ mediaId }) => `/media/answer-attachments/${mediaId}`));
+        expect(get).toHaveBeenCalledWith(
+          '/media/answer-attachments/second-upload',
+          expect.objectContaining({ responseType: 'blob' }),
+        );
+        const dialog = screen.getByLabelText('Ảnh đính kèm 1', { selector: 'dialog' });
+        Object.defineProperty(dialog, 'showModal', {
+          value: () => dialog.setAttribute('open', ''),
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Mở ảnh 1' }));
+        expect(screen.getByRole('dialog', { name: 'Ảnh đính kèm 1' })).toBe(dialog);
+        fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+        expect(screen.getByRole('button', { name: 'Thu nhỏ' })).toBeTruthy();
+      } finally {
+        view.unmount();
+        vi.unstubAllGlobals();
+      }
+      expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(['grading', 'result'] as const)(
+    'does not request images when %s is unavailable',
+    async (page) => {
+      const get = vi.mocked(apiClient.get).mockResolvedValue({ data: null });
+      if (page === 'result') {
+        get.mockResolvedValue({
+          data: {
+            ...mockResult,
+            status: 'FINALIZED',
+            questions: mockResult.questions.map((question) => ({
+              ...question,
+              questionType: 'ESSAY',
+              attachments: [{ mediaId: 'hidden', url: '' }],
+            })),
+          },
+        });
+      } else {
+        get.mockRejectedValue(new Error('Forbidden'));
+      }
+      renderAttachmentPage(page);
+      await screen.findByText(
+        page === 'grading' ? /không có quyền xem/ : 'Kết quả chưa được công bố',
+      );
+      expect(get.mock.calls.some(([url]) => url.includes('/media/'))).toBe(false);
+    },
+  );
+
+  function renderAttachmentPage(page: 'grading' | 'result') {
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[page === 'grading' ? '/tests/test-1/grading/att-1' : '/results/att-1']}
+        >
+          <Routes>
+            <Route path="/tests/:id/grading/:attemptId" element={<SubmissionGradingPage />} />
+            <Route path="/results/:attemptId" element={<ResultPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
 });

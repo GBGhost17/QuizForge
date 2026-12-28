@@ -109,14 +109,17 @@ model User {
 }
 
 model MediaAsset {
-  id           String   @id @default(uuid()) @db.Uuid
-  ownerId      String
-  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  storageKey   String   @unique
-  mimeType     String
-  sizeBytes    Int
-  originalName String?
-  createdAt    DateTime @default(now())
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerId       String
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  storageKey    String   @unique
+  mimeType      String
+  sizeBytes     Int
+  originalName  String?
+  createdAt     DateTime @default(now())
+  isAnswerImage Boolean  @default(false)
+
+  answerAttachments AnswerImageAttachment[]
 
   @@index([ownerId])
   @@map("media_assets")
@@ -370,10 +373,24 @@ model Answer {
 
   grade         Grade?
   gradingAudits GradingAudit[]
+  attachments   AnswerImageAttachment[]
 
   @@unique([attemptId, snapshotId])
   @@index([attemptId])
   @@map("answers")
+}
+
+model AnswerImageAttachment {
+  answerId String
+  answer   Answer     @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  mediaId  String     @db.Uuid
+  media    MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+  position Int
+
+  @@id([answerId, position])
+  @@unique([answerId, mediaId])
+  @@index([mediaId])
+  @@map("answer_image_attachments")
 }
 
 // ---------------------------------------------------------

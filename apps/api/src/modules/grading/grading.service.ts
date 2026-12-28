@@ -23,6 +23,7 @@ import type {
   SubmissionQueryDto,
 } from '@quizforge/shared-types';
 import { gradeQuestion } from './grading-engine';
+import { orderedAttachments, toAnswerAttachments } from '../media/answer-attachment-view';
 
 interface SnapshotOption {
   id: string;
@@ -353,6 +354,7 @@ export class GradingService {
         user: { select: { id: true, name: true, email: true } },
         answers: {
           include: {
+            attachments: orderedAttachments,
             grade: { include: { grader: { select: { id: true, name: true } } } },
             gradingAudits: {
               include: { grader: { select: { id: true, name: true } } },
@@ -407,6 +409,7 @@ export class GradingService {
         explanation: snapshot?.explanation ?? null,
         selectedOptionIds: parseStringArray(answer.selectedOptionIds),
         textAnswer: answer.textAnswer ?? null,
+        attachments: toAnswerAttachments(answer.attachments),
         isAutoGraded: answer.isAutoGraded,
         score: answer.score ?? null,
         feedback: answer.feedback ?? null,
@@ -762,7 +765,7 @@ export class GradingService {
     const attempt = await this.prisma.attempt.findUnique({
       where: { id: attemptId },
       include: {
-        answers: true,
+        answers: { include: { attachments: orderedAttachments } },
         version: {
           include: {
             test: { select: { title: true, instructions: true } },
@@ -810,6 +813,7 @@ export class GradingService {
         rubric: parseRubric(snapshot.rubric),
         selectedOptionIds: answer ? parseStringArray(answer.selectedOptionIds) : null,
         textAnswer: answer?.textAnswer ?? null,
+        attachments: answer ? toAnswerAttachments(answer.attachments) : [],
         score: answer?.score ?? null,
         feedback: answer?.feedback ?? null,
         isAutoGraded: answer?.isAutoGraded ?? false,

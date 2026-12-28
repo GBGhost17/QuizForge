@@ -19,130 +19,228 @@ import { Badge } from '../../components/ui/badge';
 import { Alert } from '../../components/ui/alert';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
+import { AnswerImageGallery } from '../../components/common/AnswerImageGallery';
 import { useAttemptCountdown } from '../../hooks/useAttemptCountdown';
-import type { QuestionType } from '@quizforge/shared-types';
+import { uploadAnswerImage } from '../../lib/media-api';
+import { MAX_ANSWER_IMAGES } from '@quizforge/validation';
+import type { QuestionType, SaveAnswerItem } from '@quizforge/shared-types';
 
-interface LocalAnswer {
-  selectedOptionIds?: string[];
-  textAnswer?: string;
-}
+type LocalAnswer = Omit<SaveAnswerItem, 'snapshotId'>;
+type Answers = Record<string, LocalAnswer>;
 
 export const TakeTestPage: React.FC = () => {
   const { attemptId } = useParams<{ attemptId: string }>();
+  return <AttemptRunner key={attemptId} attemptId={attemptId} />;
+};
+
+function AttemptRunner({ attemptId }: { attemptId?: string }) {
   const navigate = useNavigate();
 
-  const { data: attempt, isLoading, error, refetch: refetchAttempt } = useAttemptDetail(attemptId);
-  const saveMutation = useSaveAnswers();
-  const submitMutation = useSubmitAttempt();
+  const { data: attempt, isLoading, error } = useAttemptDetail(attemptId);
+  const { mutateAsync: saveAnswers } = useSaveAnswers();
+  const { mutateAsync: submitAttempt } = useSubmitAttempt();
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [localAnswers, setLocalAnswers] = useState<Record<string, LocalAnswer>>({});
+  const [localAnswers, setLocalAnswers] = useState<Answers>({});
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-
-  // Khởi tạo answers từ backend khi attempt load lần đầu
-  useEffect(() => {
-    if (attempt) {
-      if (attempt.status !== 'IN_PROGRESS') {
-        navigate(`/attempts/${attempt.id}/submitted`, { replace: true });
-        return;
-      }
-      const initial: Record<string, LocalAnswer> = {};
-      for (const [snapId, ans] of Object.entries(attempt.answers)) {
-        initial[snapId] = {
-          selectedOptionIds: ans.selectedOptionIds,
-          textAnswer: ans.textAnswer,
-        };
-      }
-      setLocalAnswers(initial);
-      setLastSavedAt(new Date().toLocaleTimeString('vi-VN'));
-    }
-  }, [attempt, navigate]);
-
-  // Tự động lưu ngầm (Debounced Autosave)
-  const pendingSaveRef = useRef<boolean>(false);
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const performSave = useCallback(
-    async (answersToSave: Record<string, LocalAnswer>) => {
-      if (!attemptId) return;
-      try {
-        setIsSaving(true);
-        const batch = Object.entries(answersToSave).map(([snapshotId, ans]) => ({
-          snapshotId,
-          selectedOptionIds: ans.selectedOptionIds,
-          textAnswer: ans.textAnswer,
-        }));
-
-        if (batch.length > 0) {
-          await saveMutation.mutateAsync({
-            attemptId,
-            payload: { answers: batch },
-          });
-          setLastSavedAt(new Date().toLocaleTimeString('vi-VN'));
-        }
-      } catch {
-        // Lỗi lưu tạm thời sẽ được thử lại ở lần lưu kế tiếp
-      } finally {
-        setIsSaving(false);
-        pendingSaveRef.current = false;
-      }
-    },
-    [attemptId, saveMutation],
-  );
-
-  const handleForceSubmit = useCallback(async () => {
-    if (!attemptId || submitMutation.isPending) return;
-    try {
-      await performSave(localAnswers);
-      await submitMutation.mutateAsync(attemptId);
-      navigate(`/attempts/${attemptId}/submitted`, { replace: true });
-    } catch {
-      // Error handled by mutation
-    }
-  }, [attemptId, submitMutation, performSave, localAnswers, navigate]);
-
-  const scheduleSave = useCallback(
-    (newAnswers: Record<string, LocalAnswer>) => {
-      pendingSaveRef.current = true;
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-      saveTimeoutRef.current = setTimeout(() => {
-        performSave(newAnswers);
-      }, 1200);
-    },
-    [performSave],
-  );
-
+  const [hasPendingSave, setHasPendingSave] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const answersRef = useRef<Answers>({});
+  const dirtyRef = useRef<Answers>({});
+  const initialized = useRef(false);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inFlightSave = useRef<Promise<boolean> | undefined>(undefined);
+  const submitting = useRef(false);
+  const active = useRef(false);
+  const deadline = useRef(Infinity);
+  const upload = useRef<AbortController | undefined>(undefined);
+  const autoSubmitStarted = useRef(false);
   const secondsRemaining = useAttemptCountdown(
     attempt?.expiresAt ?? null,
     attempt?.serverTime ?? null,
   );
-  const autoSubmitStartedRef = useRef(false);
+  const locked = attempt?.status !== 'IN_PROGRESS' || secondsRemaining === 0 || isSubmitting;
 
   useEffect(() => {
-    if (secondsRemaining !== 0 || autoSubmitStartedRef.current) return;
-    autoSubmitStartedRef.current = true;
-    void (async () => {
-      await refetchAttempt();
-      await handleForceSubmit();
-    })();
-  }, [secondsRemaining, handleForceSubmit, refetchAttempt]);
+    active.current = true;
+    return () => {
+      active.current = false;
+      clearTimeout(saveTimeoutRef.current);
+      upload.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!attempt) return;
+    if (attempt.status !== 'IN_PROGRESS') {
+      deadline.current = 0;
+      clearTimeout(saveTimeoutRef.current);
+      upload.current?.abort();
+      navigate(`/attempts/${attempt.id}/submitted`, { replace: true });
+      return;
+    }
+    if (initialized.current) return;
+    initialized.current = true;
+    const initial: Answers = {};
+    for (const [snapId, ans] of Object.entries(attempt.answers)) {
+      initial[snapId] = {
+        selectedOptionIds: ans.selectedOptionIds,
+        textAnswer: ans.textAnswer,
+        attachmentMediaIds: ans.attachments?.map(({ mediaId }) => mediaId),
+      };
+    }
+    answersRef.current = initial;
+    setLocalAnswers(initial);
+  }, [attempt, navigate]);
+
+  useEffect(() => {
+    if (attempt?.expiresAt && attempt.status === 'IN_PROGRESS') {
+      deadline.current =
+        Date.now() + Date.parse(attempt.expiresAt) - Date.parse(attempt.serverTime);
+    }
+  }, [attempt?.expiresAt, attempt?.serverTime, attempt?.status]);
+
+  const performSave = useCallback(
+    async (finalizing = false) => {
+      while (inFlightSave.current) await inFlightSave.current;
+      if (!attemptId || !active.current || (submitting.current && !finalizing)) return false;
+      const expired = autoSubmitStarted.current || Date.now() >= deadline.current;
+      if (expired && !finalizing) return false;
+      const batch = Object.entries(dirtyRef.current).flatMap(([snapshotId, answer]) => {
+        if (!expired) return [{ snapshotId, ...answer }];
+        const { textAnswer, selectedOptionIds } = answer;
+        return textAnswer !== undefined || selectedOptionIds !== undefined
+          ? [{ snapshotId, textAnswer, selectedOptionIds }]
+          : [];
+      });
+      if (!batch.length) return true;
+
+      const request = (async () => {
+        setIsSaving(true);
+        try {
+          await saveAnswers({ attemptId, payload: { answers: batch } });
+          for (const { snapshotId, ...saved } of batch) {
+            const pending = dirtyRef.current[snapshotId];
+            if (!pending) continue;
+            for (const key of ['selectedOptionIds', 'textAnswer', 'attachmentMediaIds'] as const) {
+              if (pending[key] === saved[key]) delete pending[key];
+            }
+            if (!Object.keys(pending).length) delete dirtyRef.current[snapshotId];
+          }
+          if (active.current) {
+            setLastSavedAt(new Date().toLocaleTimeString('vi-VN'));
+            setHasPendingSave(Object.keys(dirtyRef.current).length > 0);
+            setSaveError(false);
+          }
+          return true;
+        } catch {
+          if (active.current) setSaveError(true);
+          return false;
+        } finally {
+          inFlightSave.current = undefined;
+          if (active.current) setIsSaving(false);
+        }
+      })();
+      inFlightSave.current = request;
+      return request;
+    },
+    [attemptId, saveAnswers],
+  );
+
+  const handleForceSubmit = useCallback(
+    async (expired = false) => {
+      if (!attemptId || !active.current || submitting.current || (!expired && upload.current))
+        return;
+      submitting.current = true;
+      clearTimeout(saveTimeoutRef.current);
+      setIsSubmitting(true);
+      setSubmitError(false);
+      try {
+        const saved = await performSave(true);
+        if (!active.current) return;
+        if (!saved) {
+          if (!autoSubmitStarted.current && Date.now() < deadline.current) return;
+          // A pending attachment save can lose the deadline race; only retry text/options.
+          await performSave(true);
+          if (!active.current) return;
+        }
+        await submitAttempt(attemptId);
+        if (active.current) navigate(`/attempts/${attemptId}/submitted`, { replace: true });
+      } catch {
+        if (active.current) setSubmitError(true);
+      } finally {
+        submitting.current = false;
+        if (active.current) setIsSubmitting(false);
+      }
+    },
+    [attemptId, navigate, performSave, submitAttempt],
+  );
+
+  useEffect(() => {
+    if (attempt?.status !== 'IN_PROGRESS' || secondsRemaining !== 0 || autoSubmitStarted.current)
+      return;
+    autoSubmitStarted.current = true;
+    upload.current?.abort();
+    void handleForceSubmit(true);
+  }, [attempt?.status, secondsRemaining, handleForceSubmit]);
+
+  const canEdit = () =>
+    active.current &&
+    !locked &&
+    !submitting.current &&
+    !autoSubmitStarted.current &&
+    Date.now() < deadline.current;
 
   const handleAnswerChange = (snapshotId: string, update: Partial<LocalAnswer>) => {
-    setLocalAnswers((prev) => {
-      const updated = {
-        ...prev,
-        [snapshotId]: {
-          ...prev[snapshotId],
-          ...update,
-        },
-      };
-      scheduleSave(updated);
-      return updated;
-    });
+    if (!canEdit()) return;
+    answersRef.current = {
+      ...answersRef.current,
+      [snapshotId]: { ...answersRef.current[snapshotId], ...update },
+    };
+    dirtyRef.current[snapshotId] = { ...dirtyRef.current[snapshotId], ...update };
+    setLocalAnswers(answersRef.current);
+    setHasPendingSave(true);
+    clearTimeout(saveTimeoutRef.current);
+    // Uploads/removals save immediately so they are not lost to the strict deadline.
+    if (update.attachmentMediaIds) void performSave();
+    else saveTimeoutRef.current = setTimeout(() => void performSave(), 1200);
+  };
+
+  const addImages = async (snapshotId: string, files: File[]) => {
+    if (!files.length || !canEdit() || upload.current) return;
+    const existing = answersRef.current[snapshotId]?.attachmentMediaIds ?? [];
+    const remaining = MAX_ANSWER_IMAGES - existing.length;
+    setUploadError(
+      files.length > remaining ? `Chỉ được đính kèm tối đa ${MAX_ANSWER_IMAGES} ảnh mỗi câu.` : '',
+    );
+    if (remaining <= 0) return;
+    const controller = new AbortController();
+    upload.current = controller;
+    setIsUploading(true);
+    try {
+      for (const file of files.slice(0, remaining)) {
+        if (controller.signal.aborted || !canEdit()) break;
+        try {
+          const { id } = await uploadAnswerImage(file, controller.signal);
+          if (controller.signal.aborted || !canEdit()) break;
+          const ids = answersRef.current[snapshotId]?.attachmentMediaIds ?? [];
+          handleAnswerChange(snapshotId, { attachmentMediaIds: [...ids, id] });
+        } catch (error) {
+          if (!controller.signal.aborted && canEdit()) {
+            setUploadError(error instanceof Error ? error.message : 'Không thể tải ảnh lên.');
+          }
+        }
+      }
+    } finally {
+      upload.current = undefined;
+      if (active.current) setIsUploading(false);
+    }
   };
 
   const questions = useMemo(() => attempt?.questions || [], [attempt?.questions]);
@@ -155,7 +253,7 @@ export const TakeTestPage: React.FC = () => {
       if (!ans) continue;
       if (ans.selectedOptionIds && ans.selectedOptionIds.length > 0) {
         count++;
-      } else if (ans.textAnswer && ans.textAnswer.trim().length > 0) {
+      } else if (ans.textAnswer?.trim() || ans.attachmentMediaIds?.length) {
         count++;
       }
     }
@@ -204,6 +302,7 @@ export const TakeTestPage: React.FC = () => {
   };
 
   const currentAnswer = localAnswers[currentQuestion.snapshotId] || {};
+  const written = currentQuestion.type === 'ESSAY' || currentQuestion.type === 'SHORT_ANSWER';
 
   return (
     <div className="min-h-screen bg-slate-50/60 pb-16">
@@ -220,21 +319,6 @@ export const TakeTestPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            {/* Autosave Status Badge */}
-            <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500">
-              {isSaving ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary-500" />
-                  <span>Đang lưu...</span>
-                </>
-              ) : (
-                <>
-                  <CloudCheck className="w-4 h-4 text-emerald-500" />
-                  <span>{lastSavedAt ? `Đã lưu ${lastSavedAt}` : 'Tự động lưu'}</span>
-                </>
-              )}
-            </div>
-
             {/* Countdown Timer */}
             {secondsRemaining !== null && (
               <div
@@ -267,6 +351,7 @@ export const TakeTestPage: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
+              disabled={locked || isUploading}
               onClick={() => setIsSubmitModalOpen(true)}
               className="font-semibold shadow-xs"
             >
@@ -274,6 +359,40 @@ export const TakeTestPage: React.FC = () => {
               Nộp bài
             </Button>
           </div>
+        </div>
+        <div className="max-w-7xl mx-auto mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <div role="status" className="flex items-center gap-1.5">
+            {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {!hasPendingSave && !isSaving && lastSavedAt && (
+              <CloudCheck className="w-4 h-4 text-emerald-500" />
+            )}
+            {isUploading && <span>Đang tải ảnh lên…</span>}
+            <span>
+              {isSaving
+                ? 'Đang lưu...'
+                : saveError
+                  ? 'Không thể lưu câu trả lời.'
+                  : hasPendingSave
+                    ? 'Chờ lưu…'
+                    : lastSavedAt
+                      ? `Đã lưu ${lastSavedAt}`
+                      : 'Tự động lưu'}
+            </span>
+          </div>
+          {saveError && !locked && (
+            <Button type="button" size="sm" variant="outline" onClick={() => void performSave()}>
+              Thử lưu lại
+            </Button>
+          )}
+          {uploadError && <span role="alert">{uploadError}</span>}
+          {submitError && !isSubmitModalOpen && (
+            <>
+              <span role="alert">Không thể nộp bài. Vui lòng thử lại.</span>
+              <Button size="sm" onClick={() => void handleForceSubmit(true)}>
+                Thử nộp lại
+              </Button>
+            </>
+          )}
         </div>
       </header>
 
@@ -297,7 +416,8 @@ export const TakeTestPage: React.FC = () => {
                 const ans = localAnswers[q.snapshotId];
                 const isAnswered =
                   (ans?.selectedOptionIds && ans.selectedOptionIds.length > 0) ||
-                  (ans?.textAnswer && ans.textAnswer.trim().length > 0);
+                  ans?.textAnswer?.trim() ||
+                  ans?.attachmentMediaIds?.length;
                 const isCurrent = idx === currentIndex;
 
                 return (
@@ -361,14 +481,81 @@ export const TakeTestPage: React.FC = () => {
             </div>
 
             {/* Answer Controls based on Type */}
-            <div className="mt-6 pt-4 border-t border-slate-100">
+            <fieldset
+              disabled={locked}
+              className="min-w-0 mt-6 pt-4 border-t border-slate-100"
+              onPaste={
+                written
+                  ? (event) => {
+                      const clipboard = event.clipboardData;
+                      const files = Array.from(clipboard.files ?? []).filter((file) =>
+                        file.type.startsWith('image/'),
+                      );
+                      if (!files.length) {
+                        for (const item of Array.from(clipboard.items ?? [])) {
+                          if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+                          const file = item.getAsFile();
+                          if (file) files.push(file);
+                        }
+                      }
+                      if (files.length) {
+                        event.preventDefault();
+                        void addImages(currentQuestion.snapshotId, files);
+                      }
+                    }
+                  : undefined
+              }
+            >
               {renderQuestionInput(
                 currentQuestion.type,
                 currentQuestion.options,
                 currentAnswer,
                 (val) => handleAnswerChange(currentQuestion.snapshotId, val),
               )}
-            </div>
+              {written && (
+                <div className="mt-4 space-y-3">
+                  <label
+                    className="block text-xs font-semibold text-slate-700"
+                    htmlFor="answer-images"
+                  >
+                    Đính kèm ảnh
+                  </label>
+                  <input
+                    id="answer-images"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    disabled={
+                      locked ||
+                      isUploading ||
+                      (currentAnswer.attachmentMediaIds?.length ?? 0) >= MAX_ANSWER_IMAGES
+                    }
+                    aria-describedby="answer-images-hint"
+                    className="block w-full min-w-0 text-xs file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-2 disabled:opacity-50"
+                    onChange={(event) => {
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      event.currentTarget.value = '';
+                      void addImages(currentQuestion.snapshotId, files);
+                    }}
+                  />
+                  <p id="answer-images-hint" className="text-xs text-slate-600">
+                    Chọn hoặc dán ảnh vào ô trả lời. PNG, JPEG, WebP; tối đa 5 MiB mỗi ảnh. (
+                    {currentAnswer.attachmentMediaIds?.length ?? 0}/{MAX_ANSWER_IMAGES})
+                  </p>
+                  <AnswerImageGallery
+                    mediaIds={currentAnswer.attachmentMediaIds}
+                    disabled={locked || isUploading}
+                    onRemove={(id) =>
+                      handleAnswerChange(currentQuestion.snapshotId, {
+                        attachmentMediaIds: (currentAnswer.attachmentMediaIds ?? []).filter(
+                          (mediaId) => mediaId !== id,
+                        ),
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </fieldset>
 
             {/* Bottom Question Controls */}
             <div className="mt-8 pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
@@ -397,6 +584,7 @@ export const TakeTestPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
+                  disabled={locked || isUploading}
                   onClick={() => setIsSubmitModalOpen(true)}
                   className="bg-emerald-600 hover:bg-emerald-700"
                 >
@@ -421,6 +609,13 @@ export const TakeTestPage: React.FC = () => {
             </div>
 
             <div className="space-y-3 text-sm text-slate-600 mb-6">
+              {(saveError || submitError) && (
+                <p role="alert" className="text-rose-700">
+                  {submitError
+                    ? 'Không thể nộp bài. Vui lòng thử lại.'
+                    : 'Chưa lưu được câu trả lời. Hãy thử xác nhận lại.'}
+                </p>
+              )}
               <p>
                 Bạn đã hoàn thành{' '}
                 <span className="font-bold text-slate-900">
@@ -451,7 +646,7 @@ export const TakeTestPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={submitMutation.isPending}
+                disabled={isSubmitting}
                 onClick={() => setIsSubmitModalOpen(false)}
               >
                 Quay lại làm bài
@@ -459,11 +654,11 @@ export const TakeTestPage: React.FC = () => {
               <Button
                 variant="primary"
                 size="sm"
-                disabled={submitMutation.isPending}
-                onClick={handleForceSubmit}
+                disabled={isSubmitting || isUploading}
+                onClick={() => void handleForceSubmit(secondsRemaining === 0)}
                 className="bg-emerald-600 hover:bg-emerald-700"
               >
-                {submitMutation.isPending ? (
+                {isSubmitting ? (
                   <>
                     <LoadingSpinner size="sm" className="mr-1.5" />
                     Đang nộp...
@@ -481,7 +676,7 @@ export const TakeTestPage: React.FC = () => {
       )}
     </div>
   );
-};
+}
 
 function renderQuestionInput(
   type: QuestionType,
@@ -582,10 +777,11 @@ function renderQuestionInput(
     case 'SHORT_ANSWER': {
       return (
         <div className="space-y-2">
-          <label className="block text-xs font-semibold text-slate-700">
+          <label htmlFor="written-answer" className="block text-xs font-semibold text-slate-700">
             Nhập câu trả lời ngắn của bạn:
           </label>
           <input
+            id="written-answer"
             type="text"
             value={currentAnswer.textAnswer || ''}
             onChange={(e) => onChange({ textAnswer: e.target.value })}
@@ -600,7 +796,7 @@ function renderQuestionInput(
       return (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label htmlFor="written-answer" className="block text-xs font-semibold text-slate-700">
               Nội dung bài viết tự luận:
             </label>
             <span className="text-[11px] text-slate-400">
@@ -608,6 +804,7 @@ function renderQuestionInput(
             </span>
           </div>
           <textarea
+            id="written-answer"
             rows={8}
             value={currentAnswer.textAnswer || ''}
             onChange={(e) => onChange({ textAnswer: e.target.value })}
