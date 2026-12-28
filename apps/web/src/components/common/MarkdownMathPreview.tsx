@@ -42,6 +42,14 @@ const markdownSchema = {
   },
 };
 
+const katexOptions = {
+  trust: false,
+  strict: 'ignore' as const,
+  macros: {
+    // KaTeX 0.19.1's default private-use overlay can display as a separated /=.
+    '\\neq': '\\mathrel{\\char"2260}',
+  },
+};
 function imageUrl(src: string): string {
   if (
     !/^\/api\/v1\/media\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(src)
@@ -107,7 +115,7 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[
           [rehypeSanitize, markdownSchema],
-          [rehypeKatex, { trust: false, strict: 'ignore' }],
+          [rehypeKatex, katexOptions],
         ]}
         components={{
           img: ({ src, alt }) => <SafeMarkdownImage key={src} src={src} alt={alt} />,
