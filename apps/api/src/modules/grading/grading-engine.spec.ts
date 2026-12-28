@@ -1,4 +1,4 @@
-import { gradeQuestion, normalizeShortAnswer, type GradeQuestionInput } from './grading-engine';
+import { gradeQuestion, type GradeQuestionInput } from './grading-engine';
 
 // Helper: minimal question fixture
 const makeQ = (overrides: Partial<GradeQuestionInput> = {}): GradeQuestionInput => ({
@@ -149,90 +149,11 @@ describe('gradeQuestion — MULTIPLE_CHOICE PARTIAL_CREDIT', () => {
   });
 });
 
-// ---------------------------------------------------------
-// SHORT_ANSWER
-// ---------------------------------------------------------
-describe('gradeQuestion — SHORT_ANSWER', () => {
-  const sa = makeQ({
-    type: 'SHORT_ANSWER',
-    points: 2,
-    options: [],
-    acceptedAnswers: ['Hà Nội', 'Ha Noi', 'HANOI'],
-    caseSensitive: false,
-  });
-
-  it('exact match (case-insensitive) → full points', () => {
-    expect(gradeQuestion(sa, { textAnswer: 'hà nội' }).score).toBe(2);
-  });
-
-  it('accepted variant → full points', () => {
-    expect(gradeQuestion(sa, { textAnswer: '  Ha Noi  ' }).score).toBe(2);
-  });
-
-  it('wrong answer → zero', () => {
-    expect(gradeQuestion(sa, { textAnswer: 'Hồ Chí Minh' }).score).toBe(0);
-  });
-
-  it('no acceptedAnswers → needs manual review', () => {
-    const q = makeQ({ type: 'SHORT_ANSWER', options: [] });
-    const r = gradeQuestion(q, { textAnswer: 'anything' });
-    expect(r.needsManualReview).toBe(true);
-    expect(r.isAutoGraded).toBe(false);
-  });
-
-  it('case-sensitive comparison works', () => {
-    const q = makeQ({
-      type: 'SHORT_ANSWER',
-      options: [],
-      acceptedAnswers: ['Hà Nội'],
-      caseSensitive: true,
-    });
-    expect(gradeQuestion(q, { textAnswer: 'hà nội' }).score).toBe(0);
-    expect(gradeQuestion(q, { textAnswer: 'Hà Nội' }).score).toBe(2);
-  });
-});
-
-// ---------------------------------------------------------
-// ESSAY
-// ---------------------------------------------------------
-describe('gradeQuestion — ESSAY', () => {
-  it('always needs manual review', () => {
-    const q = makeQ({ type: 'ESSAY', options: [] });
-    const r = gradeQuestion(q, { textAnswer: 'Bài luận dài...' });
+describe('gradeQuestion — written answers', () => {
+  it.each(['SHORT_ANSWER', 'ESSAY'] as const)('%s requires manual review', (type) => {
+    const r = gradeQuestion(makeQ({ type }), {});
     expect(r.needsManualReview).toBe(true);
     expect(r.isAutoGraded).toBe(false);
     expect(r.score).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------
-// normalizeShortAnswer
-// ---------------------------------------------------------
-describe('normalizeShortAnswer', () => {
-  it('trims whitespace', () => {
-    expect(normalizeShortAnswer('  hello  ', false)).toBe('hello');
-  });
-
-  it('collapses multiple spaces', () => {
-    expect(normalizeShortAnswer('hello   world', false)).toBe('hello world');
-  });
-
-  it('lowercases when caseSensitive=false', () => {
-    expect(normalizeShortAnswer('HÀ NỘI', false)).toBe('hà nội');
-  });
-
-  it('preserves Vietnamese diacritics', () => {
-    expect(normalizeShortAnswer('Phở bò', false)).toBe('phở bò');
-  });
-
-  it('applies NFC normalization', () => {
-    // 'ă' có thể biểu diễn nhiều cách trong Unicode
-    const composed = 'ă'; // NFC
-    const decomposed = 'a\u0306'; // NFD
-    expect(normalizeShortAnswer(decomposed, false)).toBe(normalizeShortAnswer(composed, false));
-  });
-
-  it('preserves case when caseSensitive=true', () => {
-    expect(normalizeShortAnswer('HÀ NỘI', true)).toBe('HÀ NỘI');
   });
 });

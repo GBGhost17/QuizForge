@@ -80,7 +80,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
 
   const createPublishedTest = async (options: {
     releaseMode: ResultReleaseMode;
-    type?: 'SINGLE_CHOICE' | 'ESSAY';
+    type?: 'SINGLE_CHOICE' | 'ESSAY' | 'SHORT_ANSWER';
     points?: number;
     passScore?: number;
     timeLimitMinutes?: number;
@@ -92,7 +92,9 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     const rubric =
       type === 'ESSAY'
         ? ({ criteria: [{ name: 'Noi dung', maxScore: 10 }] } as Prisma.InputJsonValue)
-        : undefined;
+        : type === 'SHORT_ANSWER'
+          ? { acceptedAnswers: ['4'] }
+          : undefined;
     const question = await prisma.question.create({
       data: {
         bankId: bank.id,
@@ -198,6 +200,36 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     expect(result.questions[0]?.options.some((option) => option.isCorrect)).toBe(true);
   });
 
+  it('waits for a manual grade even when a short answer matches the reference exactly', async () => {
+    const fixture = await createPublishedTest({
+      releaseMode: 'ON_FINALIZATION',
+      type: 'SHORT_ANSWER',
+    });
+    const submission = await startAndSubmit(studentId, fixture.joinCode, undefined, '4');
+    expect(submission.status).toBe('PENDING_REVIEW');
+    const answer = await prisma.answer.findFirstOrThrow({
+      where: { attemptId: submission.id },
+      include: { grade: true },
+    });
+    expect(answer).toMatchObject({
+      textAnswer: '4',
+      score: null,
+      isAutoGraded: false,
+      grade: null,
+    });
+    await expect(grading.finalizeAttempt(teacherId, fixture.testId, submission.id)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    await grading.gradeAnswer(teacherId, answer.id, { score: 9 });
+    await expect(
+      grading.finalizeAttempt(teacherId, fixture.testId, submission.id),
+    ).resolves.toMatchObject({
+      status: 'RELEASED',
+    });
+    expect((await grading.getResultDetail(studentId, submission.id)).score).toBe(9);
+  });
+
   it('manually grades an essay with audit trail, reopens a finalized score edit, then releases in MANUAL mode', async () => {
     const fixture = await createPublishedTest({ releaseMode: 'MANUAL', type: 'ESSAY' });
 
@@ -230,6 +262,7 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     });
     expect(audits.length).toBeGreaterThanOrEqual(2);
     expect(audits[audits.length - 1]?.newScore).toBe(9);
+    expect(audits[audits.length - 1]?.newFeedback).toBe('Dat yeu cau');
     expect(audits[audits.length - 1]?.reason).toBe('Danh gia lai y 2');
 
     const finalized = await grading.finalizeAttempt(teacherId, fixture.testId, submission.id);
@@ -269,6 +302,10 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     const result = await grading.getResultDetail(studentId, submission.id);
     expect(result.score).toBe(10);
     expect(result.status).toBe('RELEASED');
+    expect(result.questions[0]?.feedback).toBe('Dat yeu cau');
+    await expect(grading.getResultDetail(otherId, submission.id)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('leaves a finalized attempt and its timestamps untouched on a no-op grade', async () => {

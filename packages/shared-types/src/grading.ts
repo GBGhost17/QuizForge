@@ -94,7 +94,8 @@ export interface SubmissionDetail {
 
 export interface GradeAnswerDto {
   score: number;
-  feedback?: string;
+  /** Bỏ qua để giữ nguyên nhận xét; gửi null để xóa. */
+  feedback?: string | null;
   /** Bắt buộc khi chỉnh sửa điểm hoặc nhận xét đã chấm (kể cả override điểm tự động) */
   reason?: string;
 }

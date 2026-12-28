@@ -122,7 +122,6 @@ export class GradingService {
       const snapshot = snapshotMap.get(answer.snapshotId);
       if (!snapshot) continue;
 
-      const rubric = parseRubric(snapshot.rubric);
       const options = parseOptions(snapshot.options);
 
       const result = gradeQuestion(
@@ -130,15 +129,10 @@ export class GradingService {
           type: snapshot.type,
           points: snapshot.points,
           options,
-          acceptedAnswers: Array.isArray(rubric?.acceptedAnswers)
-            ? (rubric.acceptedAnswers as string[])
-            : undefined,
-          caseSensitive: Boolean(rubric?.caseSensitive),
           multipleChoiceScoring,
         },
         {
           selectedOptionIds: parseStringArray(answer.selectedOptionIds) ?? undefined,
-          textAnswer: answer.textAnswer ?? undefined,
         },
       );
 
@@ -475,7 +469,6 @@ export class GradingService {
       );
     }
 
-    const nextFeedback = dto.feedback ?? null;
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${answer.attempt.versionId} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${answer.attemptId} FOR UPDATE`;
@@ -501,6 +494,7 @@ export class GradingService {
       const hasPreviousGrade = currentAnswer.grade != null;
       const previousScore = currentAnswer.grade?.score ?? null;
       const previousFeedback = currentAnswer.grade?.feedback ?? null;
+      const nextFeedback = dto.feedback === undefined ? previousFeedback : dto.feedback;
       const isScoreChanged =
         hasPreviousGrade && Math.abs((previousScore ?? score) - score) > Number.EPSILON;
       const isFeedbackChanged = hasPreviousGrade && nextFeedback !== previousFeedback;

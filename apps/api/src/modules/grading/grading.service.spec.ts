@@ -236,10 +236,7 @@ describe('GradingService', () => {
     it('does not write or reopen a finalized attempt when score and feedback are unchanged', async () => {
       setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Đạt' });
 
-      const result = await service.gradeAnswer('teacher-1', 'answer-1', {
-        score: 8,
-        feedback: 'Đạt',
-      });
+      const result = await service.gradeAnswer('teacher-1', 'answer-1', { score: 8 });
 
       expect(result).toEqual({ success: true, score: 8 });
       expect(mockPrisma.$transaction).toHaveBeenCalled();
@@ -249,21 +246,21 @@ describe('GradingService', () => {
       expect(mockPrisma.attempt.updateMany).not.toHaveBeenCalled();
     });
 
-    it('requires a reason for a feedback-only edit on a finalized attempt', async () => {
+    it('requires a reason before clearing existing feedback', async () => {
       setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Cũ' });
 
       await expect(
-        service.gradeAnswer('teacher-1', 'answer-1', { score: 8, feedback: 'Mới' }),
+        service.gradeAnswer('teacher-1', 'answer-1', { score: 8, feedback: null }),
       ).rejects.toThrow(BadRequestException);
       expect(mockPrisma.$transaction).toHaveBeenCalled();
     });
 
-    it('reopens a finalized attempt and audits a feedback-only edit with a reason', async () => {
+    it('reopens a finalized attempt and audits explicitly clearing feedback', async () => {
       setupGradableAnswer('FINALIZED', { score: 8, feedback: 'Cũ' });
 
       await service.gradeAnswer('teacher-1', 'answer-1', {
         score: 8,
-        feedback: 'Mới',
+        feedback: null,
         reason: 'Sửa nhận xét',
       });
 
@@ -282,7 +279,7 @@ describe('GradingService', () => {
             previousScore: 8,
             newScore: 8,
             previousFeedback: 'Cũ',
-            newFeedback: 'Mới',
+            newFeedback: null,
             reason: 'Sửa nhận xét',
           }) as unknown,
         }),

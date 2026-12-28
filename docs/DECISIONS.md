@@ -45,12 +45,12 @@ Email delivery, guest identity, exact import grammar, hosting, timeouts, data re
 **Decision:**
 - Grading runs server-side against immutable `TestQuestionSnapshot` records. Attempts bind to one `TestVersion`.
 - Multiple-choice questions default to `EXACT_MATCH`; `PARTIAL_CREDIT` is an explicit per-version policy.
-- Short answers normalize Unicode NFC, trim, collapse whitespace, and lowercase only when `caseSensitive` is false. Vietnamese diacritics are never stripped.
-- Attempt lifecycle: `SUBMITTED → PENDING_REVIEW | FINALIZED → RELEASED`. Objective-only attempts auto-finalize; attempts with essay/manual answers wait for teacher grading.
-- Release policies are `ON_FINALIZATION`, `AFTER_ALL_GRADED` (scoped to a `TestVersion`), and `MANUAL`. Results, scores, correct options, and explanations are hidden from students until `RELEASED`.
+- Short answers and essays are graded manually on new submissions. Short-answer references remain in snapshots; existing scores are not recalculated.
+- Attempt lifecycle: `SUBMITTED → PENDING_REVIEW | FINALIZED → RELEASED`. Objective-only attempts auto-finalize; attempts with written answers wait for teacher grading.
+- Release policies are `ON_FINALIZATION`, `AFTER_ALL_GRADED` (scoped to a `TestVersion`), and `MANUAL`. Results, scores, feedback, correct options, and explanations are hidden from students until `RELEASED`.
 - Published results are immutable. Score overrides require an audit reason and are blocked after release.
 **Consequences:** Teachers must finalize or release attempts explicitly under `MANUAL`; closing a test auto-submits in-progress attempts so grading/release cannot be blocked indefinitely.
-**Alternatives:** Client-side grading (rejected: tamperable), global `AFTER_ALL_GRADED` across versions (rejected: republishing would block old results), stripping diacritics for short answers (rejected: changes meaning in Vietnamese).
+**Alternatives:** Client-side grading (rejected: tamperable), global `AFTER_ALL_GRADED` across versions (rejected: republishing would block old results), exact text matching for short answers (rejected: equivalent responses can differ in presentation).
 
 ## ADR-007 — Independent attempt expiration processing
 **Status:** Accepted.
