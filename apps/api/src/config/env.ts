@@ -64,12 +64,15 @@ export const JwtEnvSchema = z
     }
   });
 
+export const mediaStorageDirSchema = z.string().trim().min(1).default('./storage/media');
+
 export const EnvSchema = JwtEnvSchema.and(
   z.object({
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
     FRONTEND_URL: z.string().optional(),
     DATABASE_URL: z.string().min(1).optional(),
+    MEDIA_STORAGE_DIR: mediaStorageDirSchema,
     TRUST_PROXY: z
       .string()
       .default('false')

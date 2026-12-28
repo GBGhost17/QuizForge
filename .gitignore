@@ -11,6 +11,8 @@ coverage/
 playwright-report/
 test-results/
 apps/api/src/generated/
+/apps/api/storage/media/
+/storage/media/
 .agents/
 .agent/
 .vscode/

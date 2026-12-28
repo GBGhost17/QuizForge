@@ -5,6 +5,7 @@ import { HealthModule } from './modules/health/health.module';
 import { QuestionBanksModule } from './modules/question-banks/question-banks.module';
 import { QuestionsModule } from './modules/questions/questions.module';
 import { ImportsModule } from './modules/imports/imports.module';
+import { MediaModule } from './modules/media/media.module';
 import { TestsModule } from './modules/tests/tests.module';
 import { AttemptsModule } from './modules/attempts/attempts.module';
 import { GradingModule } from './modules/grading/grading.module';
@@ -22,6 +23,7 @@ import { PrismaModule } from './prisma/prisma.module';
     QuestionBanksModule,
     QuestionsModule,
     ImportsModule,
+    MediaModule,
     TestsModule,
     GradingModule,
     ResultsModule,
