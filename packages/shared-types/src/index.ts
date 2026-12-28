@@ -10,6 +10,7 @@ export * from './media';
 export * from './grading';
 export * from './test';
 export * from './attempt';
+export * from './exam-export';
 
 /** Response of GET /api/v1/health (liveness). */
 export interface HealthResponse {

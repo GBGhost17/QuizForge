@@ -29,6 +29,9 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
     "cookie-parser": "^1.4.7",
+    "docx": "^9.21.0",
+    "mathjax-full": "^3.2.2",
+    "mathml2omml": "^0.5.0",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "passport-jwt": "^4.0.1",
@@ -37,6 +40,7 @@
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "rxjs": "^7.8.0",
+    "saxes": "^6.0.0",
     "unified": "^11.0.5",
     "yaml": "^2.9.1",
     "zod": "^3.25.0"
@@ -79,9 +83,15 @@
     "transformIgnorePatterns": [
       "[/\\\\]node_modules[/\\\\](?!.*(unified|remark|vfile|unist|micromark|mdast|bail|is-plain-obj|trough|decode-named|character-entities|ccount|devlop|fault|format|longest-streak|property-information|hast).*)"
     ],
+    "moduleNameMapper": {
+      "^mathml2omml$": "mathml2omml/dist/index.cjs.js"
+    },
     "testEnvironment": "node"
   },
   "prisma": {
     "seed": "node --experimental-strip-types prisma/seed.ts"
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
   }
 }

@@ -12,6 +12,7 @@ interface MarkdownMathPreviewProps {
   content: string;
   className?: string;
   variant?: 'block' | 'compact' | 'inline';
+  eagerImages?: boolean;
 }
 
 const markdownSchema = {
@@ -67,7 +68,7 @@ function imageUrl(src: string): string {
   return src;
 }
 
-function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+function SafeMarkdownImage({ src, alt, eager }: { src?: string; alt?: string; eager: boolean }) {
   const [failed, setFailed] = React.useState(false);
 
   if (!src || failed) {
@@ -82,7 +83,7 @@ function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
     <img
       src={imageUrl(src)}
       alt={alt ?? ''}
-      loading="lazy"
+      loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       referrerPolicy="no-referrer"
       className="bg-white border border-slate-200 rounded-lg p-2 max-w-full h-auto block mx-auto"
@@ -99,6 +100,7 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
   content,
   className = '',
   variant = 'block',
+  eagerImages = false,
 }) => {
   if (!content) return null;
 
@@ -118,7 +120,9 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
           [rehypeKatex, katexOptions],
         ]}
         components={{
-          img: ({ src, alt }) => <SafeMarkdownImage key={src} src={src} alt={alt} />,
+          img: ({ src, alt }) => (
+            <SafeMarkdownImage key={src} src={src} alt={alt} eager={eagerImages} />
+          ),
           p: ({ children }) =>
             inline ? (
               <span className="leading-relaxed">{children}</span>
@@ -179,7 +183,11 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
                 .join('');
               return (
                 <React.Suspense
-                  fallback={<span className="block">Đang tải hình minh họa SVG…</span>}
+                  fallback={
+                    <span className="block" data-svg-loading>
+                      Đang tải hình minh họa SVG…
+                    </span>
+                  }
                 >
                   <SvgDiagramBlock code={source} />
                 </React.Suspense>

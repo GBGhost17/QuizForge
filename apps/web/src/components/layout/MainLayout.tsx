@@ -5,7 +5,7 @@ import { ErrorBoundary } from '../common/ErrorBoundary';
 
 export function MainLayout() {
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="app-shell min-h-screen flex flex-col bg-slate-50 text-slate-900">
       {/* Skip to Main Content Accessibility Anchor */}
       <a
         href="#main-content"
@@ -18,7 +18,7 @@ export function MainLayout() {
       <Navbar />
 
       {/* Body Container with Fixed Sticky Sidebar and Main Content */}
-      <div className="flex flex-1 items-start">
+      <div className="app-shell-content flex flex-1 items-start">
         <Sidebar />
 
         <main

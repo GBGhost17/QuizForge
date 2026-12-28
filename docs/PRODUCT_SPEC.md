@@ -46,6 +46,7 @@ Build an approachable, responsive web application for creating, distributing, co
 - Configurable question shuffle and option shuffle; persist each attempt's assigned order.
 - Publish creates an immutable TestVersion with question and answer-key snapshots; source-bank edits do not alter historical attempts.
 - Share with URL and short code; QR code P1.
+- The test owner can print/save PDF or download DOCX from the latest test version (including drafts). Both formats use the same deterministic codes and optional question/choice shuffling for 1–20 variants. Only single- and multiple-choice options are shuffled. Copies for participants omit solution fields; copies with answers append a key for each code. Offline export does not change published snapshots or online attempt ordering.
 - Modes: ASSIGNMENT P0, PRACTICE P1, LIVE P1.
 - Test lifecycle: DRAFT → PUBLISHED → CLOSED → ARCHIVED. Versioned republishing creates a new version.
 
@@ -112,6 +113,7 @@ Entities: User, Session/RefreshToken, PasswordResetToken, QuestionBank, Question
 ## 6. API baseline
 `/api/v1/auth/*`, `/users/me`, `/question-banks`, `/questions`, `/imports/markdown`, `/tests`, `/tests/:id/publish`, `/sessions/:id/join`, `/attempts`, `/attempts/:id/answers`, `/attempts/:id/submit`, `/answers/:id/grade`, `/results`, `/analytics`.
 - REST with consistent response/error format, pagination, request validation, and OpenAPI docs.
+- `GET /api/v1/tests/:id/export/source?mode=student|teacher` returns the owner-only print source. `GET /api/v1/tests/:id/export/docx` downloads the document with the same `mode` plus `variantCount` (default 1, clamped to 1–20), `startCode` (default 101), `shuffleQuestions` and `shuffleOptions` (default `false`), and optional `seed`. Both default to `student` and disable caching. Print/PDF renders Markdown, SVG, and KaTeX in the browser. DOCX renders supported LaTeX as editable Word equations and preserves the source text if conversion fails. It embeds safe fenced SVG diagrams as centered high-resolution PNGs when the optional renderer is available. Rejected or unsupported diagrams and Markdown images use text placeholders; external resources are not fetched.
 - Authenticated mutations require ownership/participation checks.
 - Submission endpoints use idempotency/transactional guards.
 - Upload private answer images with `POST /api/v1/media/answer-attachments` (`multipart/form-data`, `file`, Bearer authentication). Pass the returned IDs as `attachmentMediaIds` on `PATCH /api/v1/attempts/:id/answers`; omit the field to retain existing images or send `[]` to remove them. A batch that changes images must be saved before the server deadline. Submit locks the last saved answer and its images; images do not change scoring.

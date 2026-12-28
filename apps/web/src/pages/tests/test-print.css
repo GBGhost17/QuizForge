@@ -1,0 +1,43 @@
+@media print {
+  .app-shell:has(.exam-print),
+  .app-shell:has(.exam-print) > .app-shell-content,
+  .app-shell:has(.exam-print) #main-content {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    background: white;
+  }
+
+  .app-shell:has(.exam-print) > :not(.app-shell-content),
+  .app-shell:has(.exam-print) .app-shell-content > :not(#main-content),
+  .exam-print-controls {
+    display: none !important;
+  }
+
+  .exam-print,
+  .exam-print .markdown-content {
+    color: black;
+  }
+
+  .exam-paper,
+  .exam-keys {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .exam-paper:not(:last-child) {
+    break-after: page;
+  }
+
+  .exam-question,
+  .exam-keys tr {
+    break-inside: avoid;
+  }
+
+  .exam-print img,
+  .exam-print svg[role='img'] {
+    max-height: 75mm;
+    object-fit: contain;
+  }
+}
