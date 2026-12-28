@@ -19,6 +19,7 @@ import {
 import { useTest } from '../../hooks/useTests';
 import { GradingStatusBadge } from '../../components/grading/GradingStatusBadge';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
+import { AnswerImageGallery } from '../../components/common/AnswerImageGallery';
 import { Button } from '../../components/ui/button';
 import { Card } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
@@ -346,6 +347,12 @@ function AnswerCard({
             Câu trả lời của học sinh
           </div>
           <p className="text-sm text-slate-800 whitespace-pre-line">{answer.textAnswer}</p>
+        </div>
+      )}
+
+      {isManualType && !!answer.attachments?.length && (
+        <div className="mb-4">
+          <AnswerImageGallery mediaIds={answer.attachments.map(({ mediaId }) => mediaId)} />
         </div>
       )}
 

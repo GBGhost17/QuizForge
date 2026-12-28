@@ -46,6 +46,6 @@ describe('MediaService', () => {
   it('does not cache or serve missing bytes even when metadata exists', async () => {
     db.findUnique.mockResolvedValue({ storageKey: 'missing.png' });
     storage.get.mockResolvedValue(null);
-    await expect(service.get(randomUUID())).rejects.toThrow(NotFoundException);
+    await expect(service.get(randomUUID(), { kind: 'public' })).rejects.toThrow(NotFoundException);
   });
 });

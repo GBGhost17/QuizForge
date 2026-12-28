@@ -22,7 +22,13 @@ export interface SavedAnswer {
   snapshotId: string;
   selectedOptionIds?: string[];
   textAnswer?: string;
+  attachments?: AnswerImageAttachment[];
   updatedAt: string;
+}
+
+export interface AnswerImageAttachment {
+  mediaId: string;
+  url: string;
 }
 
 export interface AttemptDetail {
@@ -65,6 +71,8 @@ export interface SaveAnswerItem {
   snapshotId: string;
   selectedOptionIds?: string[];
   textAnswer?: string;
+  /** Replaces the ordered image list; omit to keep it, or send [] to clear it. */
+  attachmentMediaIds?: string[];
 }
 
 export interface SaveAnswersBatchDto {

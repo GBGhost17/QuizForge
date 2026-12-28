@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { JoinCodeSchema, SaveAnswerItemSchema, SaveAnswersBatchSchema } from './attempt';
 
@@ -47,6 +48,32 @@ describe('Attempt Validation Schemas', () => {
           snapshotId: 'not-a-uuid',
         }),
       ).toThrow();
+    });
+
+    it('accepts five ordered image IDs and supports clearing the list', () => {
+      const attachmentMediaIds = Array.from({ length: 5 }, () => randomUUID());
+      expect(SaveAnswerItemSchema.parse({ snapshotId: validUuid, attachmentMediaIds })).toEqual({
+        snapshotId: validUuid,
+        attachmentMediaIds,
+      });
+      expect(
+        SaveAnswerItemSchema.parse({ snapshotId: validUuid, attachmentMediaIds: [] })
+          .attachmentMediaIds,
+      ).toEqual([]);
+    });
+
+    it('rejects duplicate, invalid, null, and over-limit image lists', () => {
+      const id = randomUUID();
+      for (const attachmentMediaIds of [
+        [id, id.toUpperCase()],
+        [validUuid],
+        null,
+        Array.from({ length: 6 }, () => randomUUID()),
+      ]) {
+        expect(
+          SaveAnswerItemSchema.safeParse({ snapshotId: validUuid, attachmentMediaIds }).success,
+        ).toBe(false);
+      }
     });
   });
 

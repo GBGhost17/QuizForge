@@ -10,6 +10,10 @@ export interface MediaUpload {
   originalname: string;
 }
 
+export const answerImageUrl = (id: string) => `/api/v1/media/answer-attachments/${id}`;
+
+export type MediaAccess = { kind: 'public' } | { kind: 'answer'; viewerId: string };
+
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
@@ -19,7 +23,11 @@ export class MediaService {
     @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage,
   ) {}
 
-  async upload(ownerId: string, file: MediaUpload | undefined): Promise<MediaUploadResponse> {
+  async upload(
+    ownerId: string,
+    file: MediaUpload | undefined,
+    isAnswerImage = false,
+  ): Promise<MediaUploadResponse> {
     if (!file) throw new BadRequestException('An image file is required');
     const mimeType = validateMedia(file.buffer);
     const id = randomUUID();
@@ -28,7 +36,15 @@ export class MediaService {
     await this.storage.put(storageKey, file.buffer, mimeType);
     try {
       await this.prisma.mediaAsset.create({
-        data: { id, ownerId, storageKey, mimeType, sizeBytes, originalName: file.originalname },
+        data: {
+          id,
+          ownerId,
+          storageKey,
+          mimeType,
+          sizeBytes,
+          originalName: file.originalname,
+          isAnswerImage,
+        },
       });
     } catch (error) {
       try {
@@ -38,11 +54,36 @@ export class MediaService {
       }
       throw error;
     }
-    return { id, url: `/api/v1/media/${id}`, mimeType, sizeBytes };
+    return {
+      id,
+      url: isAnswerImage ? answerImageUrl(id) : `/api/v1/media/${id}`,
+      mimeType,
+      sizeBytes,
+    };
   }
 
-  async get(id: string): Promise<{ mimeType: string; buffer: Buffer }> {
-    const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
+  async get(id: string, access: MediaAccess): Promise<{ mimeType: string; buffer: Buffer }> {
+    if (access.kind === 'answer' && !access.viewerId)
+      throw new NotFoundException('Image not found');
+    const asset = await this.prisma.mediaAsset.findUnique({
+      where:
+        access.kind === 'public'
+          ? { id, isAnswerImage: false }
+          : {
+              id,
+              isAnswerImage: true,
+              OR: [
+                { ownerId: access.viewerId },
+                {
+                  answerAttachments: {
+                    some: {
+                      answer: { attempt: { version: { test: { authorId: access.viewerId } } } },
+                    },
+                  },
+                },
+              ],
+            },
+    });
     if (!asset) throw new NotFoundException('Image not found');
     const buffer = await this.storage.get(asset.storageKey);
     if (!buffer) throw new NotFoundException('Image not found');

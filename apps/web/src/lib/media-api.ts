@@ -18,7 +18,29 @@ function isMediaMimeType(type: string): type is MediaMimeType {
   return type === 'image/png' || type === 'image/jpeg' || type === 'image/webp';
 }
 
-export async function uploadQuestionImage(file: File): Promise<MediaUploadResponse> {
+const answerImagePath = '/media/answer-attachments';
+
+export function uploadQuestionImage(file: File) {
+  return uploadImage('/media', file);
+}
+
+export function uploadAnswerImage(file: File, signal: AbortSignal) {
+  return uploadImage(answerImagePath, file, signal);
+}
+
+export async function fetchAnswerImage(mediaId: string, signal: AbortSignal) {
+  const { data } = await apiClient.get<Blob>(`${answerImagePath}/${encodeURIComponent(mediaId)}`, {
+    responseType: 'blob',
+    signal,
+  });
+  return data;
+}
+
+async function uploadImage(
+  path: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<MediaUploadResponse> {
   if (file.size > MAX_MEDIA_BYTES) {
     throw new MediaUploadError('Ảnh vượt quá giới hạn 5 MiB.');
   }
@@ -29,7 +51,9 @@ export async function uploadQuestionImage(file: File): Promise<MediaUploadRespon
   const formData = new FormData();
   formData.append('file', file);
   try {
-    const response = await apiClient.post<MediaUploadResponse>('/media', formData);
+    const response = signal
+      ? await apiClient.post<MediaUploadResponse>(path, formData, { signal })
+      : await apiClient.post<MediaUploadResponse>(path, formData);
     return response.data;
   } catch (error) {
     if (!axios.isAxiosError(error)) {

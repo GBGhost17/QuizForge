@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GradingService } from '../grading/grading.service';
+import { orderedAttachments, toAnswerAttachments } from '../media/answer-attachment-view';
 import { Prisma } from '@prisma/client';
 import type {
   AttemptDetail,
@@ -360,7 +361,7 @@ export class AttemptsService {
         questionOrders: {
           orderBy: { assignedOrder: 'asc' },
         },
-        answers: true,
+        answers: { include: { attachments: orderedAttachments } },
       },
     });
 
@@ -454,6 +455,7 @@ export class AttemptsService {
           ? (ans.selectedOptionIds as string[])
           : undefined,
         textAnswer: ans.textAnswer ?? undefined,
+        attachments: toAnswerAttachments(ans.attachments),
         updatedAt: ans.updatedAt.toISOString(),
       };
     }
@@ -486,6 +488,7 @@ export class AttemptsService {
     attemptId: string,
     dto: SaveAnswersBatchDto,
   ): Promise<SaveAnswersResponse> {
+    const attachmentItems = dto.answers.filter((item) => item.attachmentMediaIds !== undefined);
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
       const attempt = await tx.attempt.findUnique({ where: { id: attemptId } });
@@ -502,12 +505,52 @@ export class AttemptsService {
         throw new BadRequestException('Bài làm đã được nộp hoặc không ở trạng thái mở');
       }
 
-      if (attempt.expiresAt && attempt.expiresAt <= expirationCutoff()) {
-        throw new BadRequestException('Đã hết thời gian làm bài thi');
+      const assertWithinDeadline = () => {
+        const now = new Date();
+        const deadlineCutoff = attachmentItems.length ? now : expirationCutoff(now);
+        if (attempt.expiresAt && attempt.expiresAt <= deadlineCutoff) {
+          throw new BadRequestException('Đã hết thời gian làm bài thi');
+        }
+      };
+      assertWithinDeadline();
+
+      if (attachmentItems.length) {
+        const snapshots = await tx.testQuestionSnapshot.findMany({
+          where: {
+            id: { in: attachmentItems.map((item) => item.snapshotId) },
+            versionId: attempt.versionId,
+            type: { in: ['ESSAY', 'SHORT_ANSWER'] },
+          },
+          select: { id: true },
+        });
+        const eligible = new Set(snapshots.map(({ id }) => id));
+        if (attachmentItems.some(({ snapshotId }) => !eligible.has(snapshotId))) {
+          throw new BadRequestException(
+            'Chỉ câu tự luận hoặc trả lời ngắn của bài làm mới được đính kèm ảnh',
+          );
+        }
+
+        const mediaIds = [
+          ...new Set(
+            attachmentItems.flatMap(
+              ({ attachmentMediaIds }) => attachmentMediaIds?.map((id) => id.toLowerCase()) ?? [],
+            ),
+          ),
+        ];
+        if (mediaIds.length) {
+          const available = await tx.mediaAsset.count({
+            where: { id: { in: mediaIds }, ownerId: userId, isAnswerImage: true },
+          });
+          if (available !== mediaIds.length) {
+            throw new BadRequestException('Ảnh đính kèm không khả dụng');
+          }
+        }
       }
 
       for (const item of dto.answers) {
-        await tx.answer.upsert({
+        const selectedOptionIds = item.selectedOptionIds ?? Prisma.DbNull;
+        const textAnswer = item.textAnswer ?? null;
+        const answer = await tx.answer.upsert({
           where: {
             attemptId_snapshotId: {
               attemptId,
@@ -515,21 +558,35 @@ export class AttemptsService {
             },
           },
           update: {
-            selectedOptionIds: item.selectedOptionIds
-              ? (item.selectedOptionIds as Prisma.InputJsonValue)
-              : Prisma.DbNull,
-            textAnswer: item.textAnswer ?? null,
+            selectedOptionIds:
+              item.attachmentMediaIds === undefined ? selectedOptionIds : item.selectedOptionIds,
+            textAnswer: item.attachmentMediaIds === undefined ? textAnswer : item.textAnswer,
+            updatedAt: new Date(),
           },
           create: {
             attemptId,
             snapshotId: item.snapshotId,
-            selectedOptionIds: item.selectedOptionIds
-              ? (item.selectedOptionIds as Prisma.InputJsonValue)
-              : Prisma.DbNull,
-            textAnswer: item.textAnswer ?? null,
+            selectedOptionIds,
+            textAnswer,
           },
+          select: { id: true },
         });
+
+        if (item.attachmentMediaIds !== undefined) {
+          const answerId = answer.id;
+          await tx.answerImageAttachment.deleteMany({ where: { answerId } });
+          if (item.attachmentMediaIds.length) {
+            await tx.answerImageAttachment.createMany({
+              data: item.attachmentMediaIds.map((id, position) => ({
+                answerId,
+                mediaId: id.toLowerCase(),
+                position,
+              })),
+            });
+          }
+        }
       }
+      if (attachmentItems.length) assertWithinDeadline();
     });
 
     return {

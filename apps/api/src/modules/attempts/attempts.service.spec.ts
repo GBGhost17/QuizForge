@@ -308,6 +308,22 @@ describe('AttemptsService', () => {
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(mockPrisma.answer.upsert).not.toHaveBeenCalled();
     });
+
+    it('never changes images during the legacy text autosave grace period', async () => {
+      mockPrisma.attempt.findUnique.mockResolvedValue({
+        id: 'att-1',
+        userId: 'user-1',
+        status: 'IN_PROGRESS',
+        expiresAt: new Date(Date.now() - 1_000),
+      });
+
+      await expect(
+        service.saveAnswers('user-1', 'att-1', {
+          answers: [{ snapshotId: 'snap-1', attachmentMediaIds: [] }],
+        }),
+      ).rejects.toThrow('Đã hết thời gian làm bài thi');
+      expect(mockPrisma.answer.upsert).not.toHaveBeenCalled();
+    });
   });
 
   describe('submitAttempt (Submit-once Semantics)', () => {

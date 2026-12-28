@@ -53,6 +53,7 @@ Build an approachable, responsive web application for creating, distributing, co
 - Join by link/code, verify availability, access and attempt policy, and begin attempt.
 - Render one or more questions with clear progress, navigation, and time remaining.
 - Autosave answers, allow resume where policy permits, tolerate network interruptions.
+- ESSAY and SHORT_ANSWER answers may include up to five ordered PNG, JPEG, or WebP images (5 MiB each). The participant and the author of the relevant test can read them; they are not public question media.
 - Server time is authoritative; expiry and duplicate submission handled atomically and idempotently.
 - Statuses: IN_PROGRESS → SUBMITTED → (AUTO_GRADED / PENDING_REVIEW) → FINALIZED → RELEASED.
 - Finalization and release are distinct; immediate release only after required grading is finalized.
@@ -113,6 +114,9 @@ Entities: User, Session/RefreshToken, PasswordResetToken, QuestionBank, Question
 - REST with consistent response/error format, pagination, request validation, and OpenAPI docs.
 - Authenticated mutations require ownership/participation checks.
 - Submission endpoints use idempotency/transactional guards.
+- Upload private answer images with `POST /api/v1/media/answer-attachments` (`multipart/form-data`, `file`, Bearer authentication). Pass the returned IDs as `attachmentMediaIds` on `PATCH /api/v1/attempts/:id/answers`; omit the field to retain existing images or send `[]` to remove them. A batch that changes images must be saved before the server deadline. Submit locks the last saved answer and its images; images do not change scoring.
+- Attempt detail, teacher submission detail, and released student result detail return ordered `attachments` entries (`mediaId`, `url`). Fetch image bytes from the returned URL with Bearer authentication; responses are not cacheable.
+- In the web runner, participants can select or paste up to five images per written answer, see them in order, and remove them before submission or expiry. The runner reports upload and save status separately. Graders and participants viewing released results can open and zoom authorized images.
 - Live events P1: `room:join`, `room:state`, `quiz:start`, `question:show`, `participant:status`, `quiz:end`, `leaderboard:update`.
 
 ## 7. Non-functional requirements

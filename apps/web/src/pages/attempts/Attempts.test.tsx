@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import React from 'react';
@@ -223,6 +223,119 @@ describe('Attempts Feature Integration (Stage S08: Student Attempt Engine)', () 
   });
 
   describe('TakeTestPage', () => {
+    function renderRunner() {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/take-test/att-1']}>
+            <Routes>
+              <Route path="/take-test/:attemptId" element={<TakeTestPage />} />
+              <Route path="/attempts/:attemptId/submitted" element={<AttemptSubmittedPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    }
+
+    it('only accepts images on written answers and saves the first five in selection order', async () => {
+      let uploadNumber = 0;
+      const post = vi.mocked(apiClient.post).mockImplementation(async () => ({
+        data: { id: `media-${++uploadNumber}` },
+      }));
+      renderRunner();
+      await screen.findByText('1 + 1 bằng mấy?');
+      expect(screen.queryByLabelText('Đính kèm ảnh')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Câu tiếp theo' }));
+      const picker = screen.getByLabelText('Đính kèm ảnh') as HTMLInputElement;
+      const files = Array.from(
+        { length: 6 },
+        (_, index) => new File(['image'], `${index}.png`, { type: 'image/png' }),
+      );
+      fireEvent.change(picker, { target: { files } });
+      const ids = ['media-1', 'media-2', 'media-3', 'media-4', 'media-5'];
+      await waitFor(() =>
+        expect(apiClient.patch).toHaveBeenLastCalledWith('/attempts/att-1/answers', {
+          answers: [{ snapshotId: 'snap-2', attachmentMediaIds: ids }],
+        }),
+      );
+      expect(
+        post.mock.calls.map(([url, body]) => [
+          url,
+          body instanceof FormData && (body.get('file') as File | null)?.name,
+        ]),
+      ).toEqual(files.slice(0, 5).map((file) => ['/media/answer-attachments', file.name]));
+      expect(picker.disabled).toBe(true);
+      expect(screen.getByRole('alert').textContent).toContain('tối đa 5 ảnh');
+      fireEvent.click(screen.getByRole('button', { name: 'Xóa ảnh 2' }));
+      await waitFor(() =>
+        expect(apiClient.patch).toHaveBeenLastCalledWith('/attempts/att-1/answers', {
+          answers: [
+            { snapshotId: 'snap-2', attachmentMediaIds: ids.filter((id) => id !== 'media-2') },
+          ],
+        }),
+      );
+    });
+
+    it('pastes an image, blocks submit on save failure and locks edits while submitting', async () => {
+      vi.mocked(apiClient.patch).mockRejectedValue(new Error('offline'));
+      const post = vi.mocked(apiClient.post).mockImplementation((url) => {
+        if (url === '/media/answer-attachments') return Promise.resolve({ data: { id: 'pasted' } });
+        return new Promise(() => {});
+      });
+      renderRunner();
+      fireEvent.click(await screen.findByRole('button', { name: 'Câu tiếp theo' }));
+      const answer = screen.getByRole('textbox') as HTMLInputElement;
+      fireEvent.paste(answer, {
+        clipboardData: { files: [new File(['image'], 'pasted.png', { type: 'image/png' })] },
+      });
+      await screen.findByRole('button', { name: 'Thử lưu lại' });
+      fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Xác nhận nộp bài' }));
+      await screen.findByRole('button', { name: 'Xác nhận nộp bài' });
+      expect(post).not.toHaveBeenCalledWith('/attempts/att-1/submit');
+
+      vi.mocked(apiClient.patch).mockResolvedValue({ data: { success: true } });
+      fireEvent.click(screen.getByRole('button', { name: 'Xác nhận nộp bài' }));
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/attempts/att-1/submit'));
+      expect((screen.getByLabelText('Đính kèm ảnh') as HTMLInputElement).disabled).toBe(true);
+      expect(
+        (screen.getByRole('button', { name: 'Xóa ảnh 1' }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+      fireEvent.paste(answer, {
+        clipboardData: { files: [new File(['image'], 'late.png', { type: 'image/png' })] },
+      });
+      expect(post).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not save uploads that complete after expiration', async () => {
+      let finishUpload = () => {};
+      const post = vi.mocked(apiClient.post);
+      post.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishUpload = () => resolve({ data: { id: 'expired-upload' } });
+          }),
+      );
+      renderRunner();
+      fireEvent.click(await screen.findByRole('button', { name: 'Câu tiếp theo' }));
+      const picker = screen.getByLabelText('Đính kèm ảnh') as HTMLInputElement;
+      fireEvent.change(picker, {
+        target: { files: [new File(['image'], 'late.png', { type: 'image/png' })] },
+      });
+      const signal = post.mock.calls[0]?.[2]?.signal;
+      const now = new Date().toISOString();
+      act(() =>
+        queryClient.setQueryData(['attempts', 'att-1'], {
+          ...mockAttemptDetail,
+          expiresAt: now,
+          serverTime: now,
+        }),
+      );
+      await waitFor(() => expect(post).toHaveBeenCalledWith('/attempts/att-1/submit'));
+      expect(signal?.aborted).toBe(true);
+      await act(async () => finishUpload());
+      expect(apiClient.patch).not.toHaveBeenCalled();
+    });
+
     it('renders assessment runner with question palette, markdown prompt and options', async () => {
       render(
         <QueryClientProvider client={queryClient}>
