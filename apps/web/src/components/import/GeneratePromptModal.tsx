@@ -177,6 +177,10 @@ Trình bày nội dung và phương pháp giải quyết vấn đề...
 ### 3. YÊU CẦU ĐẦU RA (RẤT QUAN TRỌNG):
 - CHỈ TRẢ VỀ DUY NHẤT một khối mã Markdown bên trong cặp dấu \`\`\`\`markdown và \`\`\`\`, để các khối \`\`\`svg bên trong không đóng khối Markdown bên ngoài.
 - TUYỆT ĐỐI KHÔNG viết thêm bất kỳ lời chào hỏi, mở đầu, hay kết luận nào ngoài khối mã Markdown.
+- **Chất lượng đề & lời giải (BẮT BUỘC)**:
+  + Mọi bước chọn phương trình, thử số, kiểm tra ĐKXĐ và sửa đề PHẢI hoàn tất trước (trong suy nghĩ nội bộ), tuyệt đối không viết ra file Markdown.
+  + Trong nội dung câu hỏi, các phương án và \`explanation\` (nếu có): CẤM tuyệt đối câu nháp hoặc tự điều chỉnh như "sửa lại đề", "điều chỉnh đề", "đề bên dưới", "nếu xét phương trình khác", "để có đáp án cụ thể".
+  + Với câu Toán/Khoa học: kiểm tra ĐKXĐ, giải đầy đủ và **thế ngược đáp án vào đề gốc** để xác nhận đúng 100% và khớp duy nhất phương án đã đánh dấu. Phần \`explanation\` (nếu có) chỉ trình bày mạch giải gọn gàng cho đúng bài toán xuất hiện trong câu hỏi.
 - Đảm bảo câu hỏi có tính thực tế, phương án nhiễu hợp lý, không mơ hồ, đáp án chính xác 100%.`;
 }
 
