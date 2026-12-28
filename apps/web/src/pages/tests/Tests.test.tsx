@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { AxiosError, AxiosHeaders } from 'axios';
 import React from 'react';
 import { TestsPage } from './TestsPage';
 import { TestEditorPage } from './TestEditorPage';
@@ -205,6 +206,40 @@ describe('Tests & Test Builder Feature Integration (Stage S07)', () => {
   });
 
   describe('TestsPage', () => {
+    const blockedMessage = 'Không thể xóa đề thi đã có học sinh làm bài';
+    const fallback = 'Không thể xóa đề thi lúc này. Vui lòng thử lại.';
+    let deleteSpy: ReturnType<typeof mockDeleteFailure> | undefined;
+
+    afterEach(() => {
+      deleteSpy?.mockRestore();
+      deleteSpy = undefined;
+    });
+
+    function mockDeleteFailure(status?: number, message?: unknown) {
+      const response =
+        status === undefined
+          ? undefined
+          : {
+              status,
+              statusText: 'Delete failed',
+              data: { message },
+              headers: {},
+              config: { headers: new AxiosHeaders() },
+            };
+      const spy = vi
+        .spyOn(apiClient, 'delete')
+        .mockRejectedValue(
+          new AxiosError('Delete request failed', undefined, undefined, undefined, response),
+        );
+      deleteSpy = spy;
+      return spy;
+    }
+
+    const openDeleteDialog = async (test = mockTestPublished) => {
+      fireEvent.click(await screen.findByRole('button', { name: `Xóa ${test.title}` }));
+      return within(screen.getByRole('dialog', { name: 'Xác nhận xóa đề thi' }));
+    };
+
     it('renders list of tests with draft and published statuses and join codes', async () => {
       renderWithProviders(<TestsPage />);
 
@@ -224,6 +259,73 @@ describe('Tests & Test Builder Feature Integration (Stage S07)', () => {
       fireEvent.click(createBtn);
 
       expect(await screen.findByLabelText(/Tiêu đề đề thi/i)).toBeTruthy();
+    });
+
+    it('closes the dialog on HTTP 400, shows the message, and keeps the test listed', async () => {
+      const remove = mockDeleteFailure(400, blockedMessage);
+      renderWithProviders(<TestsPage />);
+
+      const dialog = await openDeleteDialog();
+      fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận xóa' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(blockedMessage);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(remove).toHaveBeenCalledWith('/tests/test-2');
+      expect(screen.getByRole('button', { name: `Xóa ${mockTestPublished.title}` })).toBeTruthy();
+    });
+
+    it.each([
+      {
+        status: 400,
+        message: [blockedMessage, 'Vui lòng kiểm tra lại.'],
+        expected: `${blockedMessage} Vui lòng kiểm tra lại.`,
+      },
+      { status: 500, message: 'Internal error\n    at TestsService.delete', expected: fallback },
+      { status: undefined, message: undefined, expected: fallback },
+    ])('shows safe feedback for status $status', async ({ status, message, expected }) => {
+      mockDeleteFailure(status, message);
+      renderWithProviders(<TestsPage />);
+
+      const dialog = await openDeleteDialog();
+      fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận xóa' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(expected);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('clears old errors on dismissal, opening another test, retry, and success', async () => {
+      const remove = mockDeleteFailure(400, blockedMessage);
+      renderWithProviders(<TestsPage />);
+
+      const dialog = await openDeleteDialog();
+      fireEvent.click(dialog.getByRole('button', { name: 'Xác nhận xóa' }));
+      const alert = await screen.findByRole('alert');
+      fireEvent.click(within(alert).getByRole('button', { name: 'Đóng thông báo lỗi' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      const nextDialog = await openDeleteDialog(mockTestDraft);
+      fireEvent.click(nextDialog.getByRole('button', { name: 'Xác nhận xóa' }));
+      await screen.findByRole('alert');
+
+      const retryDialog = await openDeleteDialog(mockTestDraft);
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      let finishDelete: () => void = () => {};
+      const deletePending = new Promise<void>((resolve) => {
+        finishDelete = resolve;
+      });
+      remove.mockImplementationOnce(async () => {
+        await deletePending;
+        return { data: { success: true } };
+      });
+      fireEvent.click(retryDialog.getByRole('button', { name: 'Xác nhận xóa' }));
+      await retryDialog.findByRole('button', { name: 'Đang xóa...' });
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      finishDelete();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 
