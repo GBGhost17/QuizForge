@@ -102,7 +102,15 @@ ${includeKaTeX ? '- **Công thức Toán / Khoa học**: Mọi công thức Toá
 
 Hệ thống QuizForge sử dụng trình phân tích cú pháp AST tự động. Hãy tuân thủ cấu trúc sau:
 
-\`\`\`markdown
+- **Hình minh họa**: Dùng khối mã \`\`\`svg cho hình học, trục số, biểu đồ và sơ đồ đơn giản. Dùng một thẻ \`<svg>\` có \`viewBox\`, nền trắng, nét tối và nhãn tiếng Việt ngắn gọn. Chỉ dùng thuộc tính trình bày SVG (ví dụ: \`fill\`, \`stroke\`, \`font-size\`). Không dùng \`<script>\`, \`<foreignObject>\`, \`<image>\`, \`<style>\`, thuộc tính sự kiện \`on*\`, \`href\`/\`xlink:href\` hoặc liên kết ngoài.
+  + Trước khi viết SVG, hãy tính chính xác tọa độ các đỉnh từ số đo và tỉ số của đề bài; nhớ trục \`y\` của SVG tăng theo hướng xuống.
+  + Với tam giác vuông tại A có đường cao \`AH ⟂ BC\`: đặt cạnh huyền \`BC\` nằm ngang ở đáy, đặt \`H\` theo tỉ số \`HB : HC\`, tính \`AH = √(HB·HC)\`, rồi đặt \`A\` thẳng đứng phía trên \`H\` (\`x_A = x_H\`). Không đặt dấu vuông tại \`B\` hoặc \`C\` khi đề bài cho góc vuông tại \`A\`.
+  + Với đoạn song song chia hai cạnh (ví dụ \`DE ∥ BC\`), tính \`k = AD / (AD + DB)\`, \`D = A + k·(B - A)\`, \`E = A + k·(C - A)\` để \`DE / BC = k\`; thêm các dấu mũi tên hoặc vạch song song tương ứng khi hữu ích.
+  + Vẽ dấu góc vuông theo hai vectơ đơn vị của đúng hai cạnh vuông góc: từ đỉnh đi \`+d·u1\` → \`+d·(u1 + u2)\` → \`+d·u2\`, không dùng hình vuông nằm ngang/dọc không căn theo cạnh xiên. Không ghi số đo, độ dài hay góc (như \`AB = 6\`, \`BC = 9\`, \`3 cm\`) trực tiếp lên hình hình học vì dễ sai lệch; mô tả chính xác mọi số liệu, đơn vị và quan hệ hình học trong đề bài. SVG chỉ giữ thông tin thiết yếu, không rườm rà: hình dạng/tỉ lệ chính xác, tên đỉnh, dấu góc vuông/song song/đoạn bằng nhau; chỉ thêm nhãn hoặc vạch tối thiểu cần thiết cho biểu đồ và trục số. Đặt tên đỉnh hơi ra ngoài đỉnh/cạnh để tránh chồng lấp; giáo viên cần kiểm tra trực quan hình trong Preview trước khi nhập.
+- **Ảnh lưu trữ bên ngoài**: Dùng cú pháp Markdown \`![mô tả](https://...)\`. Không dùng HTML thô hoặc URI base64 \`data:\`.
+- **Tệp nhập**: Dùng UTF-8, đuôi \`.md\`, tối đa 2 MiB. Trong URL của phương án, giữ nguyên \`https://\` nhưng tránh dấu \`//\` bổ sung; chỉ dùng \` // \` để ngăn cách lời giải thích của phương án.
+
+\`\`\`\`markdown
 ---
 title: "${subject || 'Đề kiểm tra'}"
 description: "Bộ câu hỏi tạo tự động bởi AI"
@@ -162,12 +170,12 @@ Tính căn bậc hai số học của 16.
 > modelAnswer: Trình bày chi tiết bài giải mẫu hoàn chỉnh tại đây...
 
 Trình bày nội dung và phương pháp giải quyết vấn đề...
-\`\`\`
+\`\`\`\`
 
 ---
 
 ### 3. YÊU CẦU ĐẦU RA (RẤT QUAN TRỌNG):
-- CHỈ TRẢ VỀ DUY NHẤT một khối mã Markdown bên trong cặp dấu \`\`\`markdown và \`\`\`.
+- CHỈ TRẢ VỀ DUY NHẤT một khối mã Markdown bên trong cặp dấu \`\`\`\`markdown và \`\`\`\`, để các khối \`\`\`svg bên trong không đóng khối Markdown bên ngoài.
 - TUYỆT ĐỐI KHÔNG viết thêm bất kỳ lời chào hỏi, mở đầu, hay kết luận nào ngoài khối mã Markdown.
 - Đảm bảo câu hỏi có tính thực tế, phương án nhiễu hợp lý, không mơ hồ, đáp án chính xác 100%.`;
 }

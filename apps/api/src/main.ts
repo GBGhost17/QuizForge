@@ -26,7 +26,7 @@ async function bootstrap(): Promise<void> {
   app.useBodyParser('json', {
     limit: '2.5mb',
     type: (req: IncomingMessage) =>
-      /^\/api\/v1\/imports\/markdown(?:\/|\?|$)/i.test(req.url ?? '') &&
+      /^\/api\/v1\/imports\/markdown\/(?:parse|commit)\/?(?:\?|$)/i.test(req.url ?? '') &&
       /^application\/json\s*(?:;|$)/i.test(req.headers['content-type'] ?? ''),
   });
   app.useBodyParser('json', { limit: '100kb' });

@@ -28,12 +28,15 @@ Build an approachable, responsive web application for creating, distributing, co
 - Types: SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, ESSAY.
 - Single choice: exactly one correct option; multiple: one or more correct options; T/F: boolean; short answer: accepted normalized variants or manual review; essay: rubric and model answer optional.
 - Support Markdown in prompts and explanations, rendered with sanitization and no executable HTML.
+- In the question editor, use the upload button, drop an image, or paste from the clipboard to insert PNG, JPEG, or WebP images up to 5 MiB into prompts and explanations. To replace an image, update its Markdown reference with a new upload; existing links remain valid (ADR-008).
+- Single- and multiple-choice option text and explanations support multiline Markdown with a live preview in the question editor.
 - Search, filter, pagination; archive/soft delete if referenced by tests.
 - Do not leak correct answers to participants before permitted release.
 
 ### FR-C: Markdown import (P0)
-- Upload UTF-8 `.md` files up to 2 MiB; never execute embedded content. Markdown image links are supported; raw HTML and embedded `data:` images are not.
+- Upload UTF-8 `.md` files up to 2 MiB; sanitized fenced `svg` diagram blocks and external Markdown image links are supported, but raw HTML and embedded `data:` images are not.
 - Parse a strict, documented authoring convention. Frontmatter contains title, duration, subject and flags; questions start with `## Qn`, `type`, `points`, and type-specific answer fields.
+- In options, `//` starts an inline explanation, except inside an absolute URL or Markdown image alt text.
 - Show preview, duplicate warnings, and actionable line-level errors; allow user to correct before commit.
 - Import is transactional; malformed input does not partially persist without explicit user confirmation.
 - Parser MUST be deterministic and separately unit-tested. Arbitrary PDF/DOCX ingestion and LLM conversion are P2.

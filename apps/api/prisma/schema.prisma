@@ -103,8 +103,23 @@ model User {
   gradesGiven         Grade[]              @relation("Grader")
   gradingAudits       GradingAudit[]       @relation("GradingAuditor")
   importJobs          ImportJob[]
+  mediaAssets         MediaAsset[]
 
   @@map("users")
+}
+
+model MediaAsset {
+  id           String   @id @default(uuid()) @db.Uuid
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  originalName String?
+  createdAt    DateTime @default(now())
+
+  @@index([ownerId])
+  @@map("media_assets")
 }
 
 model RefreshToken {

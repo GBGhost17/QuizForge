@@ -4,6 +4,9 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import { API_BASE_URL } from '../../lib/api-client';
+
+const SvgDiagramBlock = React.lazy(() => import('./SvgDiagramBlock'));
 
 interface MarkdownMathPreviewProps {
   content: string;
@@ -35,6 +38,7 @@ const markdownSchema = {
   protocols: {
     ...defaultSchema.protocols,
     href: ['http', 'https', 'mailto'],
+    src: ['http', 'https'],
   },
 };
 
@@ -46,6 +50,22 @@ const katexOptions = {
     '\\neq': '\\mathrel{\\char"2260}',
   },
 };
+function imageUrl(src: string): string {
+  if (
+    !/^\/api\/v1\/media\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(src)
+  ) {
+    return src;
+  }
+  try {
+    const apiUrl = new URL(API_BASE_URL, window.location.origin);
+    if (/^https?:$/.test(apiUrl.protocol) && apiUrl.origin !== window.location.origin) {
+      return `${apiUrl.origin}${src}`;
+    }
+  } catch {
+    // Keep the canonical same-origin path if the configured base is not a URL.
+  }
+  return src;
+}
 
 function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const [failed, setFailed] = React.useState(false);
@@ -60,7 +80,7 @@ function SafeMarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 
   return (
     <img
-      src={src}
+      src={imageUrl(src)}
       alt={alt ?? ''}
       loading="lazy"
       decoding="async"
@@ -87,7 +107,8 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
 
   return (
     <div
-      className={`markdown-content max-w-full min-w-0 overflow-x-auto text-sm text-slate-800 dark:text-slate-200 ${className}`}
+      // KaTeX's positioned fraction stacks can extend beyond the line box.
+      className={`markdown-content max-w-full min-w-0 overflow-x-auto has-[.katex]:py-[0.5em] text-sm text-slate-800 dark:text-slate-200 ${className}`}
       data-variant={variant}
     >
       <ReactMarkdown
@@ -142,11 +163,34 @@ export const MarkdownMathPreview: React.FC<MarkdownMathPreviewProps> = ({
               <span>{children}</span>
             );
           },
-          pre: ({ children }) => (
-            <pre className="max-w-full overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 my-2">
-              {children}
-            </pre>
-          ),
+          pre: ({ children, node }) => {
+            const code = node?.children.length === 1 ? node.children[0] : undefined;
+            if (
+              code?.type === 'element' &&
+              code.tagName === 'code' &&
+              Array.isArray(code.properties.className) &&
+              code.properties.className.some(
+                (name) => typeof name === 'string' && /^language-svg$/i.test(name),
+              ) &&
+              code.children.every((child) => child.type === 'text')
+            ) {
+              const source = code.children
+                .map((child) => (child.type === 'text' ? child.value : ''))
+                .join('');
+              return (
+                <React.Suspense
+                  fallback={<span className="block">Đang tải hình minh họa SVG…</span>}
+                >
+                  <SvgDiagramBlock code={source} />
+                </React.Suspense>
+              );
+            }
+            return (
+              <pre className="max-w-full overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 my-2">
+                {children}
+              </pre>
+            );
+          },
           code: ({ children, className: codeClass, node, ...props }) => {
             const isBlock = node?.position && node.position.start.line !== node.position.end.line;
             return (

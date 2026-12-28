@@ -279,6 +279,44 @@ describe('MarkdownImportPage', () => {
     // Tab switches to prompt view
     expect(screen.getByText(/sao chép prompt dưới đây và dán vào chatgpt/i)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /sao chép prompt/i }).length).toBeGreaterThan(0);
+    const prompt = screen.getByText(/Dùng khối mã ```svg cho hình học/).textContent;
+    for (const guideline of [
+      'viewBox',
+      '<script>',
+      '<foreignObject>',
+      '<image>',
+      '<style>',
+      'on*',
+      'xlink:href',
+      '![mô tả](https://...)',
+      'data:',
+      '2 MiB',
+      '````markdown',
+      'tính chính xác tọa độ các đỉnh',
+      'trục `y` của SVG tăng theo hướng xuống',
+      '`BC` nằm ngang ở đáy',
+      'HB : HC',
+      'AH = √(HB·HC)',
+      'x_A = x_H',
+      'Không đặt dấu vuông tại `B` hoặc `C`',
+      'k = AD / (AD + DB)',
+      'D = A + k·(B - A)',
+      'E = A + k·(C - A)',
+      'DE / BC = k',
+      'mũi tên hoặc vạch song song tương ứng',
+      '`+d·u1` → `+d·(u1 + u2)` → `+d·u2`',
+      'Không ghi số đo, độ dài hay góc',
+      '`AB = 6`',
+      '`BC = 9`',
+      '`3 cm`',
+      'mô tả chính xác mọi số liệu, đơn vị và quan hệ hình học trong đề bài',
+      'SVG chỉ giữ thông tin thiết yếu, không rườm rà',
+      'hình dạng/tỉ lệ chính xác, tên đỉnh, dấu góc vuông/song song/đoạn bằng nhau',
+      'Đặt tên đỉnh hơi ra ngoài đỉnh/cạnh',
+      'kiểm tra trực quan hình trong Preview trước khi nhập',
+    ]) {
+      expect(prompt).toContain(guideline);
+    }
   });
 
   it('displays warning notice when question count exceeds 20 in GeneratePromptModal', () => {

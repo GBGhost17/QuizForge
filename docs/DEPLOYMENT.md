@@ -19,6 +19,7 @@ Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên pro
 | `TRUST_PROXY` | Tuỳ chọn | Mặc định `false` (bỏ qua `X-Forwarded-For`). Nếu chạy sau proxy, chỉ liệt kê các IP proxy tin cậy, phân cách bằng dấu phẩy. Không chấp nhận `true`, số hop hoặc CIDR. |
 | `CORS_ORIGIN` | Bắt buộc trong production | Danh sách origin HTTPS duy nhất, phân cách bằng dấu phẩy; không chấp nhận mục trống, wildcard, host loopback, thông tin đăng nhập, path, query hay fragment. Ngoài production mặc định `http://localhost:5173`. |
 | `DATABASE_URL` | Cần cho Prisma và migrations | Dùng tài khoản DB riêng cho app. Schema startup cho phép thiếu và chỉ kiểm tra chuỗi không rỗng nếu có. |
+| `MEDIA_STORAGE_DIR` | `./storage/media` (tương đối với thư mục làm việc của API) | Dùng volume lưu trữ bền vững hỗ trợ hard link; chỉ tiến trình API được ghi. Sao lưu cùng metadata PostgreSQL. Có thể thay bộ lưu trữ cục bộ bằng adapter Supabase Storage sau này. |
 | `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
 | `GOOGLE_CLIENT_ID` | Bắt buộc khi `NODE_ENV=production` | Phải đúng định dạng Google OAuth web client ID. |
 | `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `NODE_ENV=production` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |

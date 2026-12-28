@@ -589,12 +589,10 @@ export class MarkdownParserService {
 
       // Check for inline explanation: "Option text // Explanation"
       let explanation: string | null = null;
-      const separator = Array.from(rawText.matchAll(/\b[a-z][\w+.-]*:\/\/[^\s<>)]*|\/\//gi)).find(
-        (match) => match[0] === '//',
-      );
-      if (separator) {
-        explanation = rawText.slice(separator.index + 2).trim();
-        rawText = rawText.slice(0, separator.index).trim();
+      const separatorIndex = this.findOptionExplanationSeparator(rawText);
+      if (separatorIndex !== undefined) {
+        explanation = rawText.slice(separatorIndex + 2).trim();
+        rawText = rawText.slice(0, separatorIndex).trim();
       }
 
       if (rawText) {
@@ -644,6 +642,18 @@ export class MarkdownParserService {
       // It's a standard quote intended as prompt body
       promptParagraphs.push(`> ${text}`);
     }
+  }
+
+  private findOptionExplanationSeparator(rawText: string): number | undefined {
+    const candidates = rawText.matchAll(
+      /!\[(?:\\.|[^\\\]])*\](?=\()|\b[a-z][\w+.-]*:\/\/[^\s<>)]*|\/\//gi,
+    );
+
+    for (const match of candidates) {
+      if (match[0] === '//') return match.index;
+    }
+
+    return undefined;
   }
 
   /**

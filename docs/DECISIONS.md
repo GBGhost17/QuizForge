@@ -11,6 +11,14 @@ Use one section per decision: `ADR-### — Title`, Status, Context, Decision, Co
 ## ADR-003 — AI is optional
 **Status:** Proposed. **Decision:** Deterministic Markdown parsing and manual grading are the MVP baseline; AI behind optional adapters. **Rationale:** Cost, predictability, privacy, and offline operability.
 
+## ADR-008 — Immutable question media URLs
+
+**Status:** Accepted.
+**Context:** Published question snapshots can contain image references in Markdown and must survive later edits.
+**Decision:** Authenticated uploads create a new UUIDv4 asset. `/api/v1/media/<uuid>` is a public, shareable URL, not an authorization boundary. There are no list, delete, or overwrite routes. PostgreSQL retains ownership and metadata; a pluggable storage adapter holds the bytes.
+**Consequences:** Replacing an image means uploading a new asset and updating the draft reference. The owner foreign key restricts hard deletion of owners with assets. Roll back by disabling the routes without dropping media metadata or files. Keep a persistent, backed-up volume; multi-instance deployment needs shared storage.
+**Alternatives:** Signed URLs can expire in snapshots; overwriting objects would change historical assessments.
+
 ## Open ADRs
 Email delivery, guest identity, exact import grammar, hosting, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
 

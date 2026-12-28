@@ -1,9 +1,19 @@
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { MarkdownMathPreview } from './MarkdownMathPreview';
 
+const apiConfig = vi.hoisted(() => ({ baseUrl: '/api/v1' }));
+vi.mock('../../lib/api-client', () => ({
+  get API_BASE_URL() {
+    return apiConfig.baseUrl;
+  },
+}));
+
 describe('MarkdownMathPreview', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    apiConfig.baseUrl = '/api/v1';
+  });
 
   it('renders headings, emphasis, lists, line breaks, and tables', () => {
     const markdown =
@@ -33,6 +43,90 @@ describe('MarkdownMathPreview', () => {
     expect(untagged.container.querySelector('pre code')?.textContent).toContain('const y = 2;');
   });
 
+  it('renders a lazy fenced SVG diagram with responsive styling and scoped marker references', async () => {
+    const svg = `<svg viewBox="0 0 100 80"><title>Tam giác</title>
+      <defs><marker id="arrow"><path d="M 0 0 L 6 3 L 0 6 Z"/></marker></defs>
+      <g><circle cx="10" cy="10" r="3"/><line x2="50" y2="40" marker-end="url(#arrow)"/>
+      <text x="12" y="15">A</text></g></svg>`;
+    const { container, findByRole } = render(
+      <MarkdownMathPreview content={fencedSvg(svg)} variant="inline" />,
+    );
+    const diagram = await findByRole('img', { name: 'Tam giác' });
+    const markerId = diagram.querySelector('defs marker')?.id;
+
+    expect(diagram.getAttribute('viewBox')).toBe('0 0 100 80');
+    expect(diagram.querySelector('g circle')).not.toBeNull();
+    expect(diagram.querySelector('marker path')).not.toBeNull();
+    expect(diagram.querySelector('text')?.textContent).toBe('A');
+    expect(markerId).toBeTruthy();
+    expect(diagram.querySelector('line')?.getAttribute('marker-end')).toBe(`url(#${markerId})`);
+    expect([...diagram.classList]).toEqual(expect.arrayContaining(['max-w-full', 'h-auto']));
+    expect(diagram.parentElement?.localName).toBe('span');
+    expect(Array.from(diagram.parentElement?.classList ?? [])).toEqual(
+      expect.arrayContaining(['bg-white', 'border', 'overflow-x-auto']),
+    );
+    expect(container.querySelector('pre')).toBeNull();
+  });
+
+  it('removes active SVG content and rejects nonlocal presentation URLs', async () => {
+    const svg = `<svg onload="alert(1)">
+      <script>alert(1)</script><foreignObject><p>HTML</p></foreignObject>
+      <image href="data:image/png;base64,AA=="/><a href="javascript:alert(1)">Link</a>
+      <style>text { fill: red }</style><animate attributeName="x"/><animateTransform/><animateMotion/>
+      <rect x="10" onerror="alert(1)" style="fill:red" fill="url(https://example.com/paint)"
+        stroke="url(data:image/png;base64,AA==)" clip-path="url(javascript:alert(1))"
+        marker-start="url(#outside)"/>
+      <circle cx="8" cy="8" r="4" fill="#123"/>
+      </svg>`;
+    const { findByRole } = render(<MarkdownMathPreview content={fencedSvg(svg)} />);
+    const diagram = await findByRole('img', { name: 'Hình minh họa' });
+
+    expect(
+      diagram.querySelector(
+        'script, foreignObject, image, a, style, animate, animateTransform, animateMotion',
+      ),
+    ).toBeNull();
+    expect(diagram.getAttribute('onload')).toBeNull();
+    expect(diagram.querySelector('rect')?.getAttributeNames()).toEqual(['x']);
+    expect(diagram.querySelector('circle')?.getAttribute('fill')).toBe('#123');
+  });
+
+  it('scopes quoted marker references to each diagram and accepts an uppercase SVG fence', async () => {
+    const body = `<defs><marker id="arrow"><path d="M 0 0 L 6 3 L 0 6 Z"/></marker></defs>
+      <line x2="50" marker-end="url('#arrow')" marker-mid='url("#arrow")' marker-start="url('#arrow&quot;)"/>
+      <text font-style="italic">A</text>`;
+    const { findAllByRole } = render(
+      <MarkdownMathPreview
+        content={`${fencedSvg(`<svg>${body}</svg>`)}\n\n\`\`\`SVG\n<svg>${body}</svg>\n\`\`\``}
+      />,
+    );
+    const diagrams = await findAllByRole('img', { name: 'Hình minh họa' });
+    expect(diagrams).toHaveLength(2);
+    const ids = diagrams.map((diagram) => {
+      const id = diagram.querySelector('marker')?.id;
+      const line = diagram.querySelector('line');
+      expect(id).toBeTruthy();
+      expect(id).not.toBe('arrow');
+      expect(line?.getAttribute('marker-end')).toBe(`url(#${id})`);
+      expect(line?.getAttribute('marker-mid')).toBe(`url(#${id})`);
+      expect(line?.getAttribute('marker-start')).toBeNull();
+      expect(diagram.querySelector('text')?.getAttribute('font-style')).toBe('italic');
+      return id;
+    });
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['non-SVG', '<div><circle/></div>'],
+    ['multiple roots', '<svg><circle/></svg><svg><path/></svg>'],
+    ['oversized UTF-8', `<svg><text>${'ế'.repeat(70_000)}</text></svg>`],
+  ])('shows a fallback for an %s SVG fence', async (_case, code) => {
+    const { findByText, queryByRole } = render(<MarkdownMathPreview content={fencedSvg(code)} />);
+    expect(await findByText('Không thể hiển thị hình minh họa SVG')).toBeTruthy();
+    expect(queryByRole('img')).toBeNull();
+  });
+
   it('removes executable HTML, event handlers, and unsafe links', () => {
     const markdown =
       '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)"> [bad](javascript:alert%281%29) $\\href{javascript:alert(1)}{x}$ [safe](https://example.com)';
@@ -45,6 +139,10 @@ describe('MarkdownMathPreview', () => {
       'noopener noreferrer',
     );
   });
+
+  function fencedSvg(code: string) {
+    return `\`\`\`svg\n${code}\n\`\`\``;
+  }
 
   it('renders plain markdown text with paragraphs', () => {
     const { container } = render(<MarkdownMathPreview content="Hello **QuizForge**" />);
@@ -66,14 +164,27 @@ describe('MarkdownMathPreview', () => {
     );
   });
 
-  it.each(['javascript:alert%281%29', 'data:image/png;base64,AA=='])(
-    'blocks an image with unsafe src %s',
+  it.each([
+    ['/api/v1', ''],
+    ['https://api.example.com/api/v1', 'https://api.example.com'],
+    ['data:text/plain,invalid', ''],
+  ])('renders a safe media image with API base %s', (baseUrl, origin) => {
+    apiConfig.baseUrl = baseUrl;
+    const id = 'd9428888-122b-422b-9222-7bfeb029343b';
+    const { getByRole } = render(<MarkdownMathPreview content={`![Sơ đồ](/api/v1/media/${id})`} />);
+    expect(getByRole('img', { name: 'Sơ đồ' }).getAttribute('src')).toBe(
+      `${origin}/api/v1/media/${id}`,
+    );
+  });
+
+  it.each(['javascript:alert%281%29', 'vbscript:msgbox%281%29', 'data:image/png;base64,AA=='])(
+    'does not render an image for unsafe scheme %s',
     (src) => {
       const { queryByRole, getByText } = render(
-        <MarkdownMathPreview content={`![Hình](${src})`} />,
+        <MarkdownMathPreview content={`![Unsafe](${src})`} />,
       );
       expect(queryByRole('img')).toBeNull();
-      expect(getByText('Không thể tải hình ảnh: Hình')).toBeTruthy();
+      expect(getByText('Không thể tải hình ảnh: Unsafe')).toBeTruthy();
     },
   );
 
@@ -124,6 +235,17 @@ describe('MarkdownMathPreview', () => {
     );
     expect(container.querySelector('mfrac')).toBeTruthy();
     expect(container.querySelector('msqrt')).toBeTruthy();
+  });
+
+  it('reserves vertical space for fraction stacks without disabling horizontal scrolling', () => {
+    const { container } = render(
+      <MarkdownMathPreview content={'$\\frac{AD^2}{AB} = \\frac{S_{ADE}}{S_{ABC}}$'} />,
+    );
+    const scrollContainer = container.querySelector('.katex')?.closest('.markdown-content');
+
+    expect(scrollContainer?.classList.contains('overflow-x-auto')).toBe(true);
+    expect(scrollContainer?.classList.contains('has-[.katex]:py-[0.5em]')).toBe(true);
+    expect(scrollContainer?.classList.contains('overflow-y-hidden')).toBe(false);
   });
 
   it('renders display math block equations with KaTeX', () => {

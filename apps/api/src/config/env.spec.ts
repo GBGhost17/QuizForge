@@ -6,6 +6,16 @@ const productionWebEnv = {
   FRONTEND_URL: 'https://quizforge.example',
 };
 
+describe('MEDIA_STORAGE_DIR', () => {
+  it('defaults to the local media directory and accepts a configured directory', () => {
+    expect(EnvSchema.parse({}).MEDIA_STORAGE_DIR).toBe('./storage/media');
+    expect(EnvSchema.parse({ MEDIA_STORAGE_DIR: './persistent/media' }).MEDIA_STORAGE_DIR).toBe(
+      './persistent/media',
+    );
+    expect(EnvSchema.safeParse({ MEDIA_STORAGE_DIR: ' ' }).success).toBe(false);
+  });
+});
+
 describe('TRUST_PROXY', () => {
   it('defaults to disabled and accepts explicit IP addresses', () => {
     expect(EnvSchema.parse({}).TRUST_PROXY).toBe(false);

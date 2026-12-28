@@ -6,6 +6,8 @@ const maxKeys = 5_000;
 const apiPrefix = '/api/v1';
 const authPrefix = `${apiPrefix}/auth`;
 const healthPath = `${apiPrefix}/health`;
+const mediaPath = `${apiPrefix}/media`;
+const mediaAssetPath = /^\/api\/v1\/media\/[^/]+$/;
 
 class RateWindow {
   private readonly entries = new Map<string, { count: number; expiresAt: number }>();
@@ -43,6 +45,8 @@ export function createRateLimiter(
 ): RequestHandler {
   const auth = new RateWindow(20, capacity);
   const general = new RateWindow(120, capacity);
+  const mediaRead = new RateWindow(600, capacity);
+  const mediaWrite = new RateWindow(30, capacity);
 
   return (req, res, next) => {
     const path = req.path.toLowerCase().replace(/\/$/, '');
@@ -55,7 +59,12 @@ export function createRateLimiter(
       return;
     }
 
-    const bucket = path === authPrefix || path.startsWith(`${authPrefix}/`) ? auth : general;
+    let bucket = general;
+    if (path === authPrefix || path.startsWith(`${authPrefix}/`)) bucket = auth;
+    else if (req.method === 'POST' && path === mediaPath) bucket = mediaWrite;
+    else if ((req.method === 'GET' || req.method === 'HEAD') && mediaAssetPath.test(path)) {
+      bucket = mediaRead;
+    }
     const retryAfter = bucket.retryAfter(req.ip ?? req.socket.remoteAddress ?? 'unknown', now());
     if (retryAfter === undefined) {
       next();

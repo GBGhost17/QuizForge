@@ -797,7 +797,7 @@ function QuestionPreviewCard({
                     <Square className="h-4 w-4 text-slate-400" />
                   )}
                 </div>
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <MarkdownMathPreview content={opt.text} />
                   {opt.explanation && (
                     <div className="mt-1.5 text-[11px] text-emerald-800 dark:text-emerald-300 italic border-t border-emerald-100/60 dark:border-emerald-900/40 pt-1">

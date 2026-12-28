@@ -74,6 +74,68 @@ describe('Markdown Import Validation Schemas', () => {
       expect(result.success).toBe(true);
     });
 
+    it('accepts long Markdown content for SVG options and explanations', () => {
+      const longMarkdown = `\`\`\`svg\n${' '.repeat(10000)}\n\`\`\``;
+      const result = ParsedQuestionSchema.safeParse({
+        type: 'SINGLE_CHOICE',
+        prompt: 'Chọn một đáp án.',
+        rawSourceLine: 1,
+        options: [
+          { text: longMarkdown, isCorrect: true, explanation: longMarkdown },
+          { text: 'Đáp án B', isCorrect: false },
+        ],
+        explanation: longMarkdown,
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('rejects excessive option counts and Markdown field lengths', () => {
+      const baseQuestion = {
+        type: 'SINGLE_CHOICE' as const,
+        prompt: 'Chọn một đáp án.',
+        rawSourceLine: 1,
+      };
+
+      expect(
+        ParsedQuestionSchema.safeParse({
+          ...baseQuestion,
+          options: Array.from({ length: 101 }, (_, order) => ({
+            text: `Đáp án ${order}`,
+            isCorrect: false,
+          })),
+        }).success,
+      ).toBe(false);
+      expect(
+        ParsedQuestionSchema.safeParse({
+          ...baseQuestion,
+          options: [
+            { text: 'Đáp án A', isCorrect: true, explanation: 'x'.repeat(100001) },
+            { text: 'Đáp án B', isCorrect: false },
+          ],
+        }).success,
+      ).toBe(false);
+      expect(
+        ParsedQuestionSchema.safeParse({
+          ...baseQuestion,
+          options: [
+            { text: 'x'.repeat(100001), isCorrect: true },
+            { text: 'Đáp án B', isCorrect: false },
+          ],
+        }).success,
+      ).toBe(false);
+      expect(
+        ParsedQuestionSchema.safeParse({
+          ...baseQuestion,
+          options: [
+            { text: 'Đáp án A', isCorrect: true },
+            { text: 'Đáp án B', isCorrect: false },
+          ],
+          explanation: 'x'.repeat(100001),
+        }).success,
+      ).toBe(false);
+    });
+
     it('rejects negative default points', () => {
       const result = ParsedQuestionSchema.safeParse({
         type: 'TRUE_FALSE',
