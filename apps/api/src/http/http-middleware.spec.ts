@@ -7,6 +7,8 @@ import { requestContext } from './request-context';
 const authPath = '/api/v1/auth/login';
 const generalPath = '/api/v1/tests';
 const userId = 'd9428888-122b-4a11-9aa2-7bfeb029343b';
+const mediaPath = '/api/v1/media';
+const mediaAssetPath = `${mediaPath}/${userId}`;
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 describe('request context', () => {
@@ -113,5 +115,37 @@ describe('rate limiting', () => {
     await login(third).expect(200);
     await login(second).expect(429);
     await login(first).expect(200);
+  });
+
+  it('isolates media GET/HEAD and upload limits from auth and general traffic', async () => {
+    const api = setup(() => 0);
+    for (let i = 0; i < 600; i++) {
+      if (i < 20) await api.get(authPath).expect(200);
+      if (i < 30) await api.post(`${mediaPath}/?foo=bar`).expect(200);
+      if (i < 120) await api.get(generalPath).expect(200);
+      await api.get(mediaAssetPath).expect(200);
+    }
+    await api.get(mediaAssetPath).expect(429);
+    await api.head(mediaAssetPath).expect(429);
+    await api.post(mediaPath).expect(429);
+    await api.get(authPath).expect(429);
+    await api.get(generalPath).expect(429);
+  });
+
+  it.each([
+    ['get', mediaAssetPath, 600],
+    ['post', mediaPath, 30],
+  ] as const)('evicts the oldest media %s client at capacity', async (method, path, limit) => {
+    const api = setup(() => 0, ['127.0.0.1', '::1'], 2);
+    const hit = (ip: string) => api[method](path).set('X-Forwarded-For', ip);
+    const [first, second, third] = ['192.0.2.1', '192.0.2.2', '192.0.2.3'] as const;
+    for (let i = 0; i < limit; i++) {
+      await hit(first).expect(200);
+      await hit(second).expect(200);
+    }
+    await hit(first).expect(429);
+    await hit(third).expect(200);
+    await hit(second).expect(429);
+    await hit(first).expect(200);
   });
 });
