@@ -14,14 +14,17 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useCreateTest, useDeleteTest, useTests } from '../../hooks/useTests';
+import { Alert } from '../../components/ui/alert';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
 import { CreateTestModal } from '../../components/tests/CreateTestModal';
 import { QRCodeModal } from '../../components/tests/QRCodeModal';
 import { MarkdownMathPreview } from '../../components/common/MarkdownMathPreview';
+import { getApiErrorMessage } from '../../lib/api-error-message';
 import type { CreateTestDto, Test, TestStatus } from '@quizforge/shared-types';
 
 export function TestsPage() {
@@ -50,10 +53,9 @@ export function TestsPage() {
     navigate(`/tests/${created.id}/edit`);
   };
 
-  const handleDelete = async () => {
-    if (!deletingTest) return;
-    await deleteMutation.mutateAsync(deletingTest.id);
-    setDeletingTest(null);
+  const handleDelete = () => {
+    if (!deletingTest || deleteMutation.isPending) return;
+    deleteMutation.mutate(deletingTest.id, { onSettled: () => setDeletingTest(null) });
   };
 
   const handleCopyJoinCode = (code: string) => {
@@ -66,6 +68,29 @@ export function TestsPage() {
 
   return (
     <div className="space-y-6">
+      {deleteMutation.isError && !deletingTest && (
+        <Alert
+          variant="error"
+          hideIcon
+          className="fixed inset-x-4 top-20 z-50 mx-auto flex max-h-[50dvh] w-auto max-w-md items-start justify-between gap-2 overflow-y-auto"
+        >
+          <p className="min-w-0 whitespace-pre-line wrap-anywhere">
+            {getApiErrorMessage(
+              deleteMutation.error,
+              'Không thể xóa đề thi lúc này. Vui lòng thử lại.',
+            )}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 shrink-0 p-0"
+            aria-label="Đóng thông báo lỗi"
+            onClick={() => deleteMutation.reset()}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </Alert>
+      )}
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -294,7 +319,10 @@ export function TestsPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDeletingTest(test)}
+                    onClick={() => {
+                      deleteMutation.reset();
+                      setDeletingTest(test);
+                    }}
                     className="h-8 w-8 p-0 text-red-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
                     title="Xóa đề thi"
                     aria-label={`Xóa ${test.title}`}
@@ -354,18 +382,26 @@ export function TestsPage() {
       {/* Delete Confirmation Modal */}
       {deletingTest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-slate-900">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-test-title"
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-slate-900"
+          >
+            <h3 id="delete-test-title" className="text-lg font-bold text-slate-900 dark:text-white">
               Xác nhận xóa đề thi
             </h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            <p className="mt-2 text-sm wrap-anywhere text-slate-600 dark:text-slate-300">
               Bạn có chắc chắn muốn xóa đề thi <strong>"{deletingTest.title}"</strong> không? Hành
               động này không thể hoàn tác.
             </p>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
               <Button
                 variant="outline"
-                onClick={() => setDeletingTest(null)}
+                onClick={() => {
+                  deleteMutation.reset();
+                  setDeletingTest(null);
+                }}
                 disabled={deleteMutation.isPending}
               >
                 Hủy
