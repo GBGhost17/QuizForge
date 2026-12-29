@@ -20,7 +20,7 @@ Use one section per decision: `ADR-### — Title`, Status, Context, Decision, Co
 **Alternatives:** Signed URLs can expire in snapshots; overwriting objects would change historical assessments.
 
 ## Open ADRs
-Email delivery, guest identity, exact import grammar, hosting, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
+Email delivery, guest identity, exact import grammar, timeouts, data retention. The timeout policy for attempts with no deadline, including whether they may remain open indefinitely or affect release, is unresolved.
 
 ## ADR-004 — S01 toolchain choices
 **Status:** Proposed. **Context:** S01 needs a concrete, minimal scaffold. **Decision:** Node 22 LTS; pnpm 10; ESLint 9 flat config + Prettier; Vite + React 19 + Tailwind CSS v4; NestJS 11 + Swagger; Prisma 6 (`prisma-client-js`) with PostgreSQL 16 via Docker Compose; Vitest (web, validation), Jest/Supertest (api), Playwright (Chromium smoke and golden path in CI). Shared packages are consumed as TypeScript source (no build output) until the API needs them at runtime (S03). **Consequences:** Dependency versions are caret ranges chosen without network access and MUST be verified at first install; commit the generated lockfile. **Alternatives:** Prisma 7 (config model differs), compiled shared packages (extra build ordering).
@@ -68,3 +68,13 @@ Attempts with `expiresAt = null` are excluded from the expiration query and rema
 **Decision:** Reuse the media validator and storage adapter, but mark answer images private at upload. Authorize reads for the uploader or through an existing attachment to an attempt for an owned test; never serve these assets through the public route. An ordered association on `Answer` bounds the list in PostgreSQL and is replaced under the same attempt lock as autosave. Changes to image lists stop at the attempt deadline; legacy text-only saves and result release retain their existing behavior.
 **Consequences:** Unattached uploads remain private to their owner. The migration is additive. Do not mix with pre-attachment API instances while private uploads exist: older versions do not check the visibility flag on the public media route. For rollback, disable media serving or retain the private visibility check before reverting other application logic; keep metadata and files intact.
 **Alternatives:** Reusing public asset IDs for answers was rejected because those assets are intentionally shareable and may already be cached.
+
+## ADR-010 — Free-tier hosting and private object storage
+
+**Status:** Accepted for Launch v1, within provider quotas; not an uptime commitment.
+
+**Decision:** Cloudflare Pages serves the SPA and proxies only `/api/*` to Render over HTTPS without edge caching API responses. The free Render Node service uses Supabase PostgreSQL and a private Supabase Storage bucket. API authorization and cache headers remain authoritative; browsers never receive bucket URLs or privileged keys. Local development and CI keep the local-disk driver by default.
+
+**Consequences:** Cold starts and project pauses can delay availability; the expiration worker cannot run while the API sleeps. Back up PostgreSQL and media separately, preserving media metadata and object keys. Follow the [deployment guide](DEPLOYMENT.md) for rollback and private-media checks.
+
+**Alternatives:** A persistent local volume is unsuitable for Render Free; cross-origin browser API calls add cookie and CORS complexity; public or signed object URLs bypass the existing API boundary.

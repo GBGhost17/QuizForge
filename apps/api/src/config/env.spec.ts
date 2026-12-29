@@ -16,6 +16,52 @@ describe('MEDIA_STORAGE_DIR', () => {
     ).toBe('./persistent/media');
     expect(EnvSchema.safeParse({ ...databaseEnv, MEDIA_STORAGE_DIR: ' ' }).success).toBe(false);
   });
+
+  describe('MEDIA_STORAGE_DRIVER', () => {
+    const supabaseEnv = {
+      ...databaseEnv,
+      ...productionWebEnv,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(48),
+      MEDIA_STORAGE_DRIVER: 'supabase',
+      SUPABASE_URL: 'https://project.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: `sb_secret_${'x'.repeat(24)}`,
+      SUPABASE_STORAGE_BUCKET: 'media-assets',
+    };
+
+    it('defaults to local without Supabase credentials', () => {
+      expect(EnvSchema.parse(databaseEnv).MEDIA_STORAGE_DRIVER).toBe('local');
+      expect(
+        EnvSchema.parse({ ...supabaseEnv, MEDIA_STORAGE_DRIVER: 'local', SUPABASE_URL: 'invalid' })
+          .MEDIA_STORAGE_DRIVER,
+      ).toBe('local');
+      expect(EnvSchema.safeParse({ ...databaseEnv, MEDIA_STORAGE_DRIVER: 'invalid' }).success).toBe(
+        false,
+      );
+    });
+
+    it('accepts a valid production Supabase configuration', () => {
+      expect(EnvSchema.parse(supabaseEnv).MEDIA_STORAGE_DRIVER).toBe('supabase');
+    });
+
+    it.each([
+      ['SUPABASE_URL', undefined],
+      ['SUPABASE_URL', 'http://project.supabase.co'],
+      ['SUPABASE_URL', 'https://user:secret@project.supabase.co'],
+      ['SUPABASE_URL', 'https://project.supabase.co/path'],
+      ['SUPABASE_URL', 'https://project.supabase.co?'],
+      ['SUPABASE_URL', 'https://project.supabase.co#'],
+      ['SUPABASE_STORAGE_BUCKET', undefined],
+      ['SUPABASE_STORAGE_BUCKET', '../private'],
+      ['SUPABASE_SERVICE_ROLE_KEY', undefined],
+      ['SUPABASE_SERVICE_ROLE_KEY', 'private-invalid-test-secret'],
+    ])('rejects invalid %s without exposing its value', (name, value) => {
+      const result = EnvSchema.safeParse({ ...supabaseEnv, [name]: value });
+      if (result.success) throw new Error('Expected invalid Supabase configuration');
+      expect(formatEnvIssues(result.error)).toContain(`${name}:`);
+      if (value) expect(formatEnvIssues(result.error)).not.toContain(value);
+    });
+  });
 });
 
 describe('TRUST_PROXY', () => {

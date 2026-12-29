@@ -66,6 +66,40 @@ export const JwtEnvSchema = z
 
 export const mediaStorageDirSchema = z.string().trim().min(1).default('./storage/media');
 
+const mediaStorageDriverSchema = z.enum(['local', 'supabase']).default('local');
+
+const supabaseStorageSchema = z.object({
+  SUPABASE_URL: z
+    .string({ required_error: 'is required when MEDIA_STORAGE_DRIVER is supabase' })
+    .refine(
+      (value) =>
+        /^https?:\/\/[^\s\\/?#@*%]+\/?$/i.test(value) && z.string().url().safeParse(value).success,
+      'must be an HTTP(S) origin without credentials, a path, query or fragment',
+    ),
+  SUPABASE_SERVICE_ROLE_KEY: z
+    .string({ required_error: 'is required when MEDIA_STORAGE_DRIVER is supabase' })
+    .regex(
+      /^(?:sb_secret_[a-z0-9_-]{20,}|eyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+)$/i,
+      'must be a Supabase secret key or legacy service-role JWT',
+    ),
+  SUPABASE_STORAGE_BUCKET: z
+    .string({ required_error: 'is required when MEDIA_STORAGE_DRIVER is supabase' })
+    .regex(/^[a-z0-9][a-z0-9._-]{0,62}$/, 'must be a valid storage bucket name'),
+});
+
+export function parseSupabaseStorageEnv(input: unknown, production: boolean) {
+  const parsed = supabaseStorageSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(`Invalid environment configuration: ${formatEnvIssues(parsed.error)}`);
+  }
+  if (production && !/^https:\/\//i.test(parsed.data.SUPABASE_URL)) {
+    throw new Error(
+      'Invalid environment configuration: SUPABASE_URL: must use HTTPS in production',
+    );
+  }
+  return parsed.data;
+}
+
 const booleanEnvSchema = z
   .enum(['true', 'false'], {
     errorMap: () => ({ message: 'must be true or false' }),
@@ -80,6 +114,10 @@ export const EnvSchema = JwtEnvSchema.and(
     FRONTEND_URL: z.string().optional(),
     DATABASE_URL: z.string({ required_error: 'is required' }).trim().min(1, 'must not be empty'),
     MEDIA_STORAGE_DIR: mediaStorageDirSchema,
+    MEDIA_STORAGE_DRIVER: mediaStorageDriverSchema,
+    SUPABASE_URL: z.string().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+    SUPABASE_STORAGE_BUCKET: z.string().optional(),
     GOOGLE_OAUTH_ENABLED: booleanEnvSchema,
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
@@ -95,6 +133,27 @@ export const EnvSchema = JwtEnvSchema.and(
   }),
 )
   .superRefine((env, ctx) => {
+    if (env.MEDIA_STORAGE_DRIVER === 'supabase') {
+      const supabaseResult = supabaseStorageSchema.safeParse(env);
+      if (!supabaseResult.success) {
+        supabaseResult.error.issues.forEach((issue) => {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: issue.path,
+            message: issue.message,
+          });
+        });
+      } else if (
+        env.NODE_ENV === 'production' &&
+        !/^https:\/\//i.test(supabaseResult.data.SUPABASE_URL)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SUPABASE_URL'],
+          message: 'must use HTTPS in production',
+        });
+      }
+    }
     if (env.GOOGLE_OAUTH_ENABLED) {
       const googleSchema =
         env.NODE_ENV === 'production' ? productionGoogleSchema : googleOAuthSchema;

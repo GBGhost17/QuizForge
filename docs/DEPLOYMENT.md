@@ -1,128 +1,100 @@
 # QuizForge — Deployment Guide
 
-Tài liệu triển khai production cho QuizForge (API NestJS + Web React/Vite + PostgreSQL). Phạm vi: stage S10.
+Hướng dẫn triển khai S10 theo topology không mất phí: Cloudflare Pages + Pages Function cho web, Render Free cho API Node.js, Supabase Free cho PostgreSQL và bucket Storage riêng tư. Local dev, CI và test vẫn dùng PostgreSQL/local disk; không cần credential Supabase.
 
-## 1. Yêu cầu hệ thống
+## 1. Topology và giới hạn vận hành
 
-- Node.js 22 LTS, pnpm 10 (`corepack enable`).
-- PostgreSQL 16 (Docker Compose hoặc managed instance).
-- HTTPS termination ở tầng reverse proxy (nginx/Caddy/cloud load balancer) — API không tự terminate TLS.
-
-## 2. Biến môi trường
-
-Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên production, đặt biến qua môi trường của host/container; không dùng các giá trị mẫu.
-
-| Biến | Yêu cầu production | Hành vi hiện tại |
-| --- | --- | --- |
-| `NODE_ENV` | Đặt `production` | Chấp nhận `development`, `test`, `production`; mặc định `development`. |
-| `API_PORT` | Tuỳ chọn | Số nguyên từ 1 đến 65535; mặc định `3000`. |
-| `TRUST_PROXY` | Tuỳ chọn | Mặc định `false` (bỏ qua `X-Forwarded-For`). Nếu chạy sau proxy, chỉ liệt kê các IP proxy tin cậy, phân cách bằng dấu phẩy. Không chấp nhận `true`, số hop hoặc CIDR. |
-| `CORS_ORIGIN` | Bắt buộc trong production | Danh sách origin HTTPS duy nhất, phân cách bằng dấu phẩy; không chấp nhận mục trống, wildcard, host loopback, thông tin đăng nhập, path, query hay fragment. Ngoài production mặc định `http://localhost:5173`. |
-| `DATABASE_URL` | Bắt buộc | Dùng tài khoản DB riêng cho app. API dừng trước khi khởi động nếu biến bị thiếu hoặc chỉ chứa khoảng trắng. |
-| `MEDIA_STORAGE_DIR` | `./storage/media` (tương đối với thư mục làm việc của API) | Dùng volume lưu trữ bền vững hỗ trợ hard link; chỉ tiến trình API được ghi. Sao lưu cùng metadata PostgreSQL. Có thể thay bộ lưu trữ cục bộ bằng adapter Supabase Storage sau này. |
-| `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
-| `GOOGLE_OAUTH_ENABLED` | `false` | Chỉ bật khi đã cấu hình đủ ba biến Google bên dưới. Hai endpoint Google trả `503` khi tắt. |
-| `GOOGLE_CLIENT_ID` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | Phải đúng định dạng Google OAuth web client ID. |
-| `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |
-| `GOOGLE_CALLBACK_URL` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | URL tuyệt đối tới `/api/v1/auth/google/callback`, không có thông tin đăng nhập hoặc fragment. Production yêu cầu HTTPS và cấm localhost/loopback. |
-| `PASSWORD_RESET_EMAIL_ENABLED` | `false` | Launch v1 chưa có nhà cung cấp email. API từ chối khởi động nếu đặt `true`; endpoint yêu cầu khôi phục trả `503` mà không tạo token. |
-| `FRONTEND_URL` | Bắt buộc trong production | URL HTTPS tuyệt đối của web app, không có thông tin đăng nhập, fragment hay host loopback. Chỉ dùng cho Google OAuth redirect, không dùng cho CORS. Ngoài production mặc định `http://localhost:5173`. |
-| `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | Tuỳ chọn | Auth đọc riêng, mặc định lần lượt `15m` và `7d`; không thuộc schema startup. |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Chỉ khi cấu hình Docker Compose | Cấu hình service PostgreSQL và cổng host; API không đọc trực tiếp các biến này. |
-
-API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production kiểm tra và chuẩn hoá từng origin trước khi bật CORS. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
-
-Web ẩn nút đăng nhập/đăng ký Google mặc định. Khi đã bật Google trên API, đặt `VITE_GOOGLE_OAUTH_ENABLED=true` trong môi trường build hoặc tệp `.env` của `apps/web` và build lại web. Không đặt Google client secret trong biến `VITE_*`.
-
-Quy tắc bảo mật:
-
-- **Không** commit `.env`; file này đã nằm trong `.gitignore`.
-- Secret chỉ được đặt qua env của host/container, không nhúng vào image.
-- Không ghi secret, mật khẩu, token, cookie, header `Authorization` hay nội dung đáp án vào log.
-
-## 3. Database
-
-```bash
-pnpm install --frozen-lockfile
-pnpm --filter @quizforge/api prisma:generate
-pnpm --filter @quizforge/api prisma:migrate:deploy   # áp dụng migrations
-# Tuỳ chọn, chỉ cho môi trường demo/dev:
-pnpm --filter @quizforge/api prisma:seed
+```text
+Browser -> https://quizforge.pages.dev/api/* -> Pages Function -> https://quizforge-api.onrender.com/api/*
+Browser -> Cloudflare Pages static assets
+API -> Supabase Postgres transaction pooler + private Supabase Storage bucket
 ```
 
-- Kiểm tra trạng thái: `pnpm --filter @quizforge/api exec prisma migrate status`. Xem lại từng migration và backup trước khi áp dụng lên DB có dữ liệu thật.
+- Pages project (Git integration): Root directory `apps/web` (cùng cấp `functions/`), Build command `pnpm --dir ../.. install --frozen-lockfile && pnpm --dir ../.. --filter '@quizforge/web...' build`, Build output directory `dist`. Dấu `...` build cả workspace dependencies, gồm `@quizforge/validation`. Đặt build watch paths cho `apps/web/**`, `packages/shared-types/**`, `packages/validation/**`, và manifest/lockfile/cấu hình workspace ở root.
+- Pages build variables: `NODE_VERSION=22`, `PNPM_VERSION=10.12.1`, `SKIP_DEPENDENCY_INSTALL=true` (build command tự cài ở workspace root), `VITE_API_BASE_URL=/api/v1`, `VITE_GOOGLE_OAUTH_ENABLED=false`. Function runtime binding (không phải `VITE_*`): `API_ORIGIN=https://quizforge-api.onrender.com`. Dùng môi trường riêng cho preview, không nối preview với API production. Chọn fail closed khi Functions hết quota; không áp dụng Cache Everything cho `/api/*`.
+- `apps/web/public/_routes.json` chỉ đưa `/api/*` vào Functions; static assets không tốn invocation. `_redirects` chỉ có rule SPA `/* /index.html 200`; Pages áp dụng redirect kể cả khi asset tồn tại, nên kiểm tra deep link và MIME của JS/CSS trên Pages preview. Nếu rule làm hỏng static assets, bỏ rule và dùng [SPA fallback có sẵn của Pages](https://developers.cloudflare.com/pages/configuration/serving-pages/) (không thêm `404.html` ở root).
+- Sau build, chạy `Get-ChildItem -LiteralPath 'apps\web\dist' -Recurse -Filter '*.map'`; kết quả phải rỗng. Kiểm tra `_redirects` và `_routes.json` nằm trong output.
+- Render Free web service có 750 instance-hours/workspace/tháng, ngủ sau 15 phút không có inbound request và cold start khoảng một phút. Khi API ngủ, `AttemptExpirationWorker` không poll; lần gọi sau sẽ đánh thức API, còn deadline/grace vẫn do transaction server-side quyết định.
+- [Supabase Free](https://supabase.com/pricing) có 1 GB file storage, hai project hoạt động và có thể tự pause sau khoảng một tuần ít hoạt động. [Render Free](https://render.com/docs/free) và [Pages Functions](https://developers.cloudflare.com/pages/functions/pricing/) cũng giới hạn tài nguyên/lưu lượng. Đây là cấu hình miễn phí trong giới hạn quota, không phải cam kết uptime.
 
-Backup và diễn tập restore với PostgreSQL client tools. Dùng `PGSERVICE`/`.pgpass` (hoặc cơ chế cấp thông tin đăng nhập của host) thay vì đưa mật khẩu lên dòng lệnh. Các tên service dưới đây cần được cấu hình trước; `quizforge_restore` phải trỏ đến một DB trống, tách biệt với production.
+## 2. API PaaS (Render Free)
+
+Tạo Web Service Node 22 từ repository:
+
+```text
+Root directory: (để trống, dùng root repository)
+Build command: corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @quizforge/api prisma:generate && pnpm --filter '@quizforge/api...' build
+Start command: pnpm --filter @quizforge/api start
+Health check: /api/v1/health/ready
+```
+
+Production env matrix:
+
+| Biến | Giá trị |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `NODE_VERSION` | `22.22.0` (Node 22; cập nhật bản vá trước release theo chính sách vận hành) |
+| `API_PORT` | `10000`, khớp `PORT` mặc định của Render; API đọc `API_PORT`, không đọc `PORT` |
+| `DATABASE_URL` | Supabase **transaction pooler** port `6543`, ví dụ `postgresql://<db-user>.<ref>:<encoded-password>@<pooler-host>:6543/postgres?pgbouncer=true&sslmode=require` |
+| `JWT_SECRET` | Secret ngẫu nhiên >=32 ký tự |
+| `CORS_ORIGIN` | `https://quizforge.pages.dev` (thay bằng origin thực tế, không dấu `/` cuối) |
+| `FRONTEND_URL` | `https://quizforge.pages.dev` (thay bằng origin thực tế) |
+| `TRUST_PROXY` | `false` cho Render shared proxy; trade-off: các client qua cùng IP proxy dùng chung rate-limit bucket |
+| `MEDIA_STORAGE_DRIVER` | `supabase` |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret server-side của Supabase; không log/không đưa vào web |
+| `SUPABASE_STORAGE_BUCKET` | Tên bucket private, ví dụ `quizforge-media` |
+| `GOOGLE_OAUTH_ENABLED` | `false` |
+| `PASSWORD_RESET_EMAIL_ENABLED` | `false` |
+
+Không đặt `SUPABASE_*` nếu `MEDIA_STORAGE_DRIVER=local`. Adapter local vẫn là mặc định cho máy cá nhân và CI. API phục vụ media qua `/api/v1/media/<uuid>`; không trả public URL/signed URL của Supabase. Question media giữ `public, max-age=31536000, immutable`; answer image giữ `private, no-store`.
+
+API trả `status: ok` tại `/api/v1/health`, `status: ready` hoặc `503` tại `/api/v1/health/ready`. Swagger không đăng ký trên production. Giữ log không có token, cookie, secret, dữ liệu bài làm hoặc query string. Với `TRUST_PROXY=false`, các request cùng IP proxy chia sẻ giới hạn theo nhóm: auth 20, upload media 30, đọc media 600 và API còn lại 120 request/phút (trừ health). Không cấu hình IP proxy phỏng đoán. Đánh giá giới hạn thực tế trước khi dùng cho lớp học.
+
+## 3. Supabase PostgreSQL
+
+1. Tạo project Free và lấy **transaction pooler** URL cho API; thêm `pgbouncer=true` để Prisma tắt prepared statements.
+2. Chạy migration bằng kết nối direct/session, không dùng transaction pooler:
 
 ```bash
-pg_dump --dbname='service=quizforge_prod' --format=custom --file=quizforge.dump
+DATABASE_URL="$DIRECT_URL" pnpm --filter @quizforge/api prisma:migrate:deploy
+```
+
+`DIRECT_URL` là URL port `5432`/direct database connection dùng tạm bởi operator. Không sửa `prisma/schema.prisma` để ép `DIRECT_URL` vì local/CI hiện không cần biến đó.
+
+3. **Không chạy `prisma:seed` trên production.** Dùng seed chỉ cho DB test/dev.
+4. Thiết lập backup thủ công định kỳ. Dùng `PGSERVICE`/`.pgpass` thay vì truyền mật khẩu qua tham số; service restore phải trỏ tới DB trống, tách biệt production:
+
+```bash
+pg_dump --dbname='service=quizforge_prod' --schema=public --format=custom --file=quizforge.dump
 pg_restore --dbname='service=quizforge_restore' --no-owner --no-privileges --exit-on-error quizforge.dump
 ```
 
-Mã hoá và giới hạn quyền đọc file backup. Sau khi restore, kiểm tra trạng thái migrations và readiness với API trỏ đến DB phục hồi trước khi dùng backup cho sự cố thật.
+Mã hoá dump và diễn tập restore. `pg_dump` không sao lưu bytes của Storage; sao lưu bucket riêng tư riêng, giữ nguyên `storageKey` và kiểm tra đối chiếu với metadata. Supabase Free có thể pause khi ít hoạt động; theo dõi readiness sau khi unpause.
 
-## 4. Build & chạy
+## 4. Supabase Storage private bucket
 
-```bash
-pnpm build                       # build shared-types, validation, api, web
-pnpm --filter @quizforge/api start  # chạy API đã build
-# Web: serve apps/web/dist bằng static host hoặc nginx; trỏ /api về API.
-```
+1. Supabase Dashboard → Storage → New bucket → tên `quizforge-media` (hoặc `SUPABASE_STORAGE_BUCKET`) → **Public bucket = off**. Đặt giới hạn 5 MiB và cho phép `image/png`, `image/jpeg`, `image/webp`. Không cấp quyền đọc cho `anon` hay `authenticated`.
+2. Chỉ đặt `SUPABASE_SERVICE_ROLE_KEY` trên API PaaS (ưu tiên key `sb_secret_…`, hoặc legacy `service_role` JWT). Không dùng key trong Pages Function, browser, source map hoặc log.
+3. Kiểm tra qua Pages: upload question/answer, public question trả đúng ảnh, public URL của answer trả `404`, người không có quyền không đọc được answer, người có quyền nhận `private, no-store` và `X-Content-Type-Options: nosniff`. Thử trực tiếp URL public của bucket bằng trình duyệt không đăng nhập: phải bị từ chối.
+4. Không chuyển sang local trên filesystem tạm của Render. Khi buộc phải chuyển driver, ngừng ghi, sao chép và kiểm tra toàn bộ object theo `storageKey` về volume bền vững riêng tư, rồi chuyển driver và kiểm tra quyền qua API. Không xoá bucket/metadata. Giữ kiểm tra private answer-image từ PR #32 khi rollback; nếu bản cũ không giữ kiểm tra này, tắt media serving trước khi rollback.
 
-API lắng nghe `0.0.0.0:API_PORT` và đặt prefix `api/v1` cho các route. Health checks:
+## 5. Cloudflare Pages same-origin proxy
 
-- Liveness: `GET /api/v1/health` trả `status: ok`, không truy cập DB.
-- Readiness: `GET /api/v1/health/ready` chạy `SELECT 1`; trả `status: ready` khi thành công hoặc HTTP 503 khi DB không truy cập được.
-- Swagger chỉ bật ngoài production: `/api/docs`, `/api/docs-json` và `/api/docs-yaml` không được đăng ký trong production.
+`apps/web/functions/api/[[path]].ts` chỉ chấp nhận `API_ORIGIN` HTTPS origin không có credentials/path/query/fragment, forward method/query/body và safe headers, loại hop-by-hop headers, dùng `redirect: manual` và `cf.cacheTtl=0/cacheEverything=false` để không cache API responses. Nó giữ `Set-Cookie` nhiều giá trị và passthrough origin `Cache-Control` (bao gồm `private, no-store`); lỗi cấu hình/đích không truy cập được trả JSON 500/502 không chứa secret.
 
-## 5. Reverse proxy (ví dụ nginx)
+Set `VITE_API_BASE_URL=/api/v1` hoặc bỏ trống (mặc định `/api/v1`); client loại trailing slash để không tạo `/api/v1/api/v1`.
 
-```nginx
-server {
-  listen 443 ssl;
-  server_name quizforge.example.com;
+## 6. Kiểm tra trước release
 
-  location /api/ { proxy_pass http://127.0.0.1:3000; }
-  location / { root /var/www/quizforge/web/dist; try_files $uri /index.html; }
-}
-```
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build` đều pass.
+- [ ] API/web/validation tests pass; API integration dùng DB tạm rồi drop.
+- [ ] `apps/web/dist` không có `*.map`; `_redirects` và `_routes.json` có trong output.
+- [ ] Liveness/readiness pass sau cold start; migration deploy pass trên DB backup mới.
+- [ ] `GOOGLE_OAUTH_ENABLED=false` ở API, `VITE_GOOGLE_OAUTH_ENABLED=false` ở Pages; password recovery email vẫn off.
+- [ ] `pnpm audit --prod --audit-level=high`: PR #39 còn `deepmerge-ts` (`GHSA-ggr8-5vv4-36mx`, Prisma CLI/config) và `zod` (`GHSA-mrhx-c7xc-m3w5`, runtime). Chạy lại audit; chặn release nếu còn high chưa sửa hoặc chưa có ngoại lệ được phê duyệt.
+- [ ] Kiểm tra refresh/deep link, JS/CSS trả đúng MIME, login/refresh qua cookie, upload 5 MiB và Markdown import qua Pages preview.
+- [ ] Chốt lưu giữ/xóa dữ liệu bài làm, log và backup, đồng thời diễn tập restore trên DB tách biệt trước khi nhận dữ liệu thật.
+- [ ] Không có `.env`, secret, token, private answer image hoặc source map trong repository/build artifact.
 
-- Bật HTTPS bắt buộc; set `HSTS`.
-- Chỉ đặt `TRUST_PROXY` khi API chỉ nhận lưu lượng qua proxy tin cậy. Proxy biên phải ghi đè `X-Forwarded-For` bằng IP kết nối thực (ví dụ `proxy_set_header X-Forwarded-For $remote_addr;` cho một tầng nginx). Nếu không bật, các client dùng chung IP proxy sẽ dùng chung hạn mức.
-- API giới hạn theo IP mỗi 60 giây: 20 request cho `/api/v1/auth/*` (gồm login, register, forgot-password, reset-password và refresh), 120 cho các route `/api/v1/*` khác. Liveness và readiness được miễn. Khi vượt hạn mức, API trả `429` và `Retry-After` (giây). Mỗi nhóm giữ tối đa 5.000 IP trong bộ nhớ, loại mục cũ nhất khi đầy. Bộ đếm không chia sẻ giữa các instance; khi mở rộng ngang, dùng giới hạn chung ở gateway hoặc bộ đếm Redis dùng chung.
-- API trả `X-Request-Id`: dùng ID hợp lệ từ client (8–128 ký tự ASCII chữ, số, `.`, `_`, `-`) hoặc tạo UUID. Mỗi response hoàn tất có một dòng JSON access log với `event`, `timestamp`, `requestId`, `method`, `path` (mẫu route, không có query; `[unmatched]` nếu chưa khớp route), `statusCode`, `durationMs` và UUID `userId` nếu có. Không ghi body, header xác thực/cookie, email, token hay nội dung bài làm. Nếu bật log ở proxy, áp dụng cùng quy tắc lọc.
-
-## 6. Checklist trước khi lên production
-
-- [ ] `JWT_SECRET` production ≥32 ký tự, không dùng lại secret dev.
-- [ ] Nếu bật Google OAuth: dùng credentials thật và callback HTTPS, đồng thời bật cờ ở cả API lẫn bản build web; `FRONTEND_URL` trỏ đến web app production.
-- [ ] `prisma migrate deploy` thành công trên DB production; có backup gần nhất.
-- [ ] Liveness trả `ok` và readiness trả `ready` sau khi khởi động.
-- [ ] Không có `.env`, secret hay dữ liệu thí sinh trong repository/image.
-- [ ] `CORS_ORIGIN` chỉ chứa các origin web HTTPS tin cậy; rate limit ở proxy đã được kiểm tra.
-- [ ] Xác nhận Swagger UI và các endpoint OpenAPI không truy cập được trong production.
-- [ ] Backup/restore PostgreSQL đã được diễn tập.
-- [ ] Chính sách lưu giữ/xoá dữ liệu đã được phê duyệt trước khi nhận dữ liệu thật. Xác định thời hạn cho tài khoản, bài làm, log và backup, người xử lý yêu cầu xoá, và cách để bản sao hết hạn mà không làm sai lệch lịch sử chấm điểm. Chỉ dùng dữ liệu giả lập trước khi có quy trình.
-
-## 7. Vận hành E2E
-
-GitHub Actions chạy Chromium smoke và golden path trên PostgreSQL đã migrate và seed. Playwright khởi động API đã build và web; CI lưu report và trace khi thất bại. Chạy local với DB thử nghiệm riêng:
-
-```bash
-pnpm db:up                                        # PostgreSQL local
-pnpm --filter @quizforge/api prisma:generate
-pnpm --filter @quizforge/api prisma:migrate:deploy
-pnpm --filter @quizforge/web exec playwright install chromium
-pnpm dev                                          # API + web; giữ terminal này chạy
-# Terminal khác:
-pnpm --filter @quizforge/web test:e2e              # smoke + golden path
-```
-
-Golden path (`apps/web/e2e/golden-path.spec.ts`) yêu cầu API + web + DB đang chạy và tự đăng ký user test qua API; không phụ thuộc OAuth Google thật.
-
-## 8. Quyết định còn mở trước production
-
-- Chọn hosting cho web, API và PostgreSQL.
-- Chọn và tích hợp nhà cung cấp email trước khi bật khôi phục mật khẩu tự động.
-- Chốt chính sách lưu giữ/xoá dữ liệu và trách nhiệm vận hành.
-- Chốt timeout khi mất kết nối, đặc biệt với bài làm không có deadline; worker hiện chỉ xử lý bài có thời điểm hết hạn. Xem [ADR-007](DECISIONS.md#adr-007--independent-attempt-expiration-processing).
+Rollback ứng dụng: redeploy artifact trước đó, giữ migrations và media metadata/object keys. Rollback schema/data chỉ theo kế hoạch backup/restore đã được phê duyệt.
