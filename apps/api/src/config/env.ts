@@ -66,6 +66,13 @@ export const JwtEnvSchema = z
 
 export const mediaStorageDirSchema = z.string().trim().min(1).default('./storage/media');
 
+const booleanEnvSchema = z
+  .enum(['true', 'false'], {
+    errorMap: () => ({ message: 'must be true or false' }),
+  })
+  .default('false')
+  .transform((value) => value === 'true');
+
 export const EnvSchema = JwtEnvSchema.and(
   z.object({
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -73,6 +80,11 @@ export const EnvSchema = JwtEnvSchema.and(
     FRONTEND_URL: z.string().optional(),
     DATABASE_URL: z.string({ required_error: 'is required' }).trim().min(1, 'must not be empty'),
     MEDIA_STORAGE_DIR: mediaStorageDirSchema,
+    GOOGLE_OAUTH_ENABLED: booleanEnvSchema,
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
+    GOOGLE_CALLBACK_URL: z.string().optional(),
+    PASSWORD_RESET_EMAIL_ENABLED: booleanEnvSchema,
     TRUST_PROXY: z
       .string()
       .default('false')
@@ -83,6 +95,27 @@ export const EnvSchema = JwtEnvSchema.and(
   }),
 )
   .superRefine((env, ctx) => {
+    if (env.GOOGLE_OAUTH_ENABLED) {
+      const googleSchema =
+        env.NODE_ENV === 'production' ? productionGoogleSchema : googleOAuthSchema;
+      const googleResult = googleSchema.safeParse(env);
+      if (!googleResult.success) {
+        googleResult.error.issues.forEach((issue) => {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: issue.path,
+            message: issue.message,
+          });
+        });
+      }
+    }
+    if (env.PASSWORD_RESET_EMAIL_ENABLED) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PASSWORD_RESET_EMAIL_ENABLED'],
+        message: 'cannot be enabled because no mail provider is configured',
+      });
+    }
     if (env.NODE_ENV !== 'production') return;
 
     const origins = env.CORS_ORIGIN?.split(',').map((origin) =>
@@ -144,15 +177,15 @@ function isProductionCallback(value: string): boolean {
   }
 }
 
-const productionGoogleSchema = z.object({
+const googleOAuthSchema = z.object({
   GOOGLE_CLIENT_ID: z
-    .string({ required_error: 'is required in production' })
+    .string({ required_error: 'is required when GOOGLE_OAUTH_ENABLED is true' })
     .regex(
       /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i,
       'must be a Google OAuth web client ID',
     ),
   GOOGLE_CLIENT_SECRET: z
-    .string({ required_error: 'is required in production' })
+    .string({ required_error: 'is required when GOOGLE_OAUTH_ENABLED is true' })
     .refine(
       (secret) =>
         /^[a-z0-9_-]{16,}$/i.test(secret) &&
@@ -161,19 +194,40 @@ const productionGoogleSchema = z.object({
       'must be a non-placeholder Google OAuth client secret',
     ),
   GOOGLE_CALLBACK_URL: z
-    .string({ required_error: 'is required in production' })
+    .string({ required_error: 'is required when GOOGLE_OAUTH_ENABLED is true' })
+    .refine(isOAuthCallback, 'must be an absolute HTTP(S) URL without credentials or fragments'),
+});
+
+const productionGoogleSchema = googleOAuthSchema.extend({
+  GOOGLE_CALLBACK_URL: z
+    .string({ required_error: 'is required when GOOGLE_OAUTH_ENABLED is true' })
     .refine(
       isProductionCallback,
       'must be an absolute HTTPS URL without credentials, fragments or a loopback host',
     ),
 });
 
-export function parseProductionGoogleEnv(input: unknown): z.infer<typeof productionGoogleSchema> {
-  const parsed = productionGoogleSchema.safeParse(input);
+export function parseGoogleEnv(
+  input: unknown,
+  production: boolean,
+): z.infer<typeof googleOAuthSchema> {
+  const parsed = (production ? productionGoogleSchema : googleOAuthSchema).safeParse(input);
   if (!parsed.success) {
     throw new Error(`Invalid environment configuration: ${formatEnvIssues(parsed.error)}`);
   }
+
   return parsed.data;
+}
+
+function isOAuthCallback(value: string): boolean {
+  if (!/^https?:\/\//i.test(value) || /[\s\\#]/.test(value)) return false;
+
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && !url.hostname.includes('*');
+  } catch {
+    return false;
+  }
 }
 
 /** Format issues as `NAME: reason` only — never include the received value of a secret. */
@@ -198,6 +252,5 @@ export function loadEnv(): Env {
   if (!parsed.success) {
     throw new Error(`Invalid environment configuration: ${formatEnvIssues(parsed.error)}`);
   }
-  if (parsed.data.NODE_ENV === 'production') parseProductionGoogleEnv(process.env);
   return parsed.data;
 }

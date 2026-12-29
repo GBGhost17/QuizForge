@@ -1,14 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ConfigModule } from '@nestjs/config';
+import type { INestApplication } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PrismaModule } from '../src/prisma/prisma.module';
 import { AuthModule } from '../src/modules/auth/auth.module';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { GoogleStrategy } from '../src/modules/auth/strategies/google.strategy';
 
 describe('Auth Integration Tests (Stage S03)', () => {
   let prisma: PrismaService;
   let authService: AuthService;
   let moduleRef: TestingModule;
+  let app: INestApplication;
 
   const testEmail = 'integration.student@quizforge.local';
   const testPassword = 'StrongPassword123';
@@ -17,10 +21,15 @@ describe('Auth Integration Tests (Stage S03)', () => {
   beforeAll(async () => {
     moduleRef = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
-    }).compile();
+    })
+      .overrideProvider(ConfigService)
+      .useValue(new ConfigService({ GOOGLE_OAUTH_ENABLED: 'false' }))
+      .compile();
 
     prisma = moduleRef.get<PrismaService>(PrismaService);
     authService = moduleRef.get<AuthService>(AuthService);
+    app = moduleRef.createNestApplication();
+    await app.init();
 
     // Clean up if previous run left test user
     await prisma.user.deleteMany({ where: { email: testEmail } });
@@ -30,8 +39,7 @@ describe('Auth Integration Tests (Stage S03)', () => {
     if (createdUserId) {
       await prisma.user.deleteMany({ where: { id: createdUserId } });
     }
-    await prisma.$disconnect();
-    await moduleRef.close();
+    await app.close();
   });
 
   it('registers a new user and issues access/refresh tokens', async () => {
@@ -97,18 +105,27 @@ describe('Auth Integration Tests (Stage S03)', () => {
     await expect(authService.refresh({ refreshToken: loginRes.refreshToken })).rejects.toThrow();
   });
 
-  it('handles forgot-password and reset-password flow', async () => {
-    const forgotRes = await authService.forgotPassword({ email: testEmail });
-    expect(forgotRes.message).toContain('đặt lại mật khẩu');
+  it('serves disabled auth endpoints without registering Google or issuing tokens', async () => {
+    expect(moduleRef.get(GoogleStrategy)).toBeNull();
+    const server = app.getHttpServer();
+    for (const path of ['/auth/google', '/auth/google/callback?code=fixture']) {
+      const response = await request(server).get(path).expect(503);
+      expect(response.body.message).toBe('Đăng nhập bằng Google chưa được bật.');
+      expect(response.headers).not.toHaveProperty('location');
+      expect(response.headers).not.toHaveProperty('set-cookie');
+    }
+    const where = { userId: createdUserId };
+    const count = await prisma.passwordResetToken.count({ where });
+    const response = await request(server)
+      .post('/auth/forgot-password')
+      .send({ email: testEmail })
+      .expect(503);
+    expect(response.body.message).toBe('Khôi phục mật khẩu tự động qua email chưa được bật.');
+    expect(response.body).not.toHaveProperty('resetToken');
+    expect(await prisma.passwordResetToken.count({ where })).toBe(count);
+  });
 
-    // Verify token record was securely stored in database without leaking in API response
-    const dbTokenRecord = await prisma.passwordResetToken.findFirst({
-      where: { userId: createdUserId, usedAt: null },
-    });
-    expect(dbTokenRecord).toBeTruthy();
-    expect(dbTokenRecord?.tokenHash).toBeDefined();
-
-    // Test password reset using a known token
+  it('resets a password using an existing valid token', async () => {
     const rawResetToken = 'test-integration-reset-token-xyz';
     const tokenHash = authService.hashToken(rawResetToken);
     await prisma.passwordResetToken.create({

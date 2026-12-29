@@ -314,21 +314,10 @@ describe('AuthService', () => {
   });
 
   describe('forgotPassword & resetPassword', () => {
-    it('creates reset token for existing user', async () => {
-      mockPrismaService.user.findUnique.mockResolvedValue(mockUser);
-      mockPrismaService.passwordResetToken.create.mockResolvedValue({ id: 'prt-1' });
-
-      const result = await service.forgotPassword({ email: mockUser.email });
-      expect(mockPrismaService.passwordResetToken.create).toHaveBeenCalled();
-      expect(result.message).toContain('đặt lại mật khẩu');
-    });
-
-    it('returns generic message even if email does not exist (prevents enumeration)', async () => {
-      mockPrismaService.user.findUnique.mockResolvedValue(null);
-
-      const result = await service.forgotPassword({ email: 'unknown@example.com' });
+    it('rejects recovery without looking up users or creating tokens', async () => {
+      await expect(service.forgotPassword()).rejects.toMatchObject({ status: 503 });
+      expect(mockPrismaService.user.findUnique).not.toHaveBeenCalled();
       expect(mockPrismaService.passwordResetToken.create).not.toHaveBeenCalled();
-      expect(result.message).toContain('đặt lại mật khẩu');
     });
 
     it('resets password, marks token as used, and invalidates all sessions', async () => {

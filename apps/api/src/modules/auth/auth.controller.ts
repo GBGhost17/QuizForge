@@ -18,13 +18,14 @@ import {
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LOCAL_WEB_URL } from '../../config/env';
 import { CurrentUser, Public } from './decorators';
-import { ForgotPasswordDto, LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
+import { LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
 import { GoogleAuthGuard, JwtAuthGuard } from './guards';
 import type { AuthResponse, UserProfile } from '@quizforge/shared-types';
 
@@ -169,13 +170,10 @@ export class AuthController {
 
   @Public()
   @Post('forgot-password')
-  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Yêu cầu mã đặt lại mật khẩu' })
-  @ApiOkResponse({ description: 'Gửi yêu cầu đặt lại mật khẩu thành công' })
-  async forgotPassword(
-    @Body() dto: ForgotPasswordDto,
-  ): Promise<{ message: string; resetToken?: string }> {
-    return this.authService.forgotPassword(dto);
+  @ApiServiceUnavailableResponse({ description: 'Khôi phục mật khẩu qua email chưa được bật' })
+  async forgotPassword(): Promise<never> {
+    return this.authService.forgotPassword();
   }
 
   @Public()

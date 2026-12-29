@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Profile, Strategy, VerifyCallback } from 'passport-google-oauth20';
-import { parseProductionGoogleEnv } from '../../../config/env';
+import { parseGoogleEnv } from '../../../config/env';
 import { AuthService } from '../auth.service';
 
 @Injectable()
@@ -17,12 +17,11 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       GOOGLE_CALLBACK_URL: configService.get<string>('GOOGLE_CALLBACK_URL'),
     };
     const production = configService.get<string>('NODE_ENV') === 'production';
-    const options = production ? parseProductionGoogleEnv(google) : google;
+    const options = parseGoogleEnv(google, production);
     super({
-      clientID: options.GOOGLE_CLIENT_ID ?? 'placeholder_google_client_id',
-      clientSecret: options.GOOGLE_CLIENT_SECRET ?? 'placeholder_google_client_secret',
-      callbackURL:
-        options.GOOGLE_CALLBACK_URL ?? 'http://localhost:3000/api/v1/auth/google/callback',
+      clientID: options.GOOGLE_CLIENT_ID,
+      clientSecret: options.GOOGLE_CLIENT_SECRET,
+      callbackURL: options.GOOGLE_CALLBACK_URL,
       scope: ['email', 'profile'],
     });
   }
