@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { MediaUploadResponse } from '@quizforge/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MEDIA_STORAGE, type MediaStorage } from './media-storage.interface';
@@ -47,6 +48,10 @@ export class MediaService {
         },
       });
     } catch (error) {
+      // An idempotent storage write may have reused an object that is already registered.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw error;
+      }
       try {
         await this.storage.remove(storageKey);
       } catch (cleanupError) {
