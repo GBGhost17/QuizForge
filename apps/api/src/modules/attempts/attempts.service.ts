@@ -25,6 +25,32 @@ function expirationCutoff(now = new Date()): Date {
   return new Date(now.getTime() - 30_000);
 }
 
+function assertSessionOpen(
+  session: {
+    status: string;
+    startsAt: Date | null;
+    endsAt: Date | null;
+    version: { isPublished: boolean; test: { status: string } };
+  },
+  now: Date,
+): void {
+  if (session.version.test.status === 'CLOSED') {
+    throw new BadRequestException('Bài kiểm tra này đã bị đóng bởi người tạo');
+  }
+  if (session.status !== 'ACTIVE') {
+    throw new BadRequestException('Phòng thi chưa mở hoặc đã kết thúc');
+  }
+  if (session.version.test.status !== 'PUBLISHED' || !session.version.isPublished) {
+    throw new BadRequestException('Bài kiểm tra chưa được mở để làm bài');
+  }
+  if (session.startsAt && session.startsAt > now) {
+    throw new BadRequestException('Phòng thi chưa đến giờ mở');
+  }
+  if (session.endsAt && session.endsAt <= now) {
+    throw new BadRequestException('Phòng thi đã hết giờ tham gia');
+  }
+}
+
 @Injectable()
 export class AttemptsService {
   private readonly logger = new Logger(AttemptsService.name);
@@ -74,13 +100,7 @@ export class AttemptsService {
       throw new NotFoundException('Không tìm thấy phòng thi với mã đã cung cấp');
     }
 
-    if (session.status !== 'ACTIVE') {
-      throw new BadRequestException('Phòng thi chưa mở hoặc đã kết thúc');
-    }
-
-    if (session.version.test.status === 'CLOSED') {
-      throw new BadRequestException('Bài kiểm tra này đã bị đóng bởi người tạo');
-    }
+    assertSessionOpen(session, new Date());
 
     const activeAttempt = session.version.attempts.find((a) => a.status === 'IN_PROGRESS');
     const usedAttempts = session.version.attempts.filter((a) => a.status !== 'IN_PROGRESS').length;
@@ -127,127 +147,90 @@ export class AttemptsService {
 
     const session = await this.prisma.testSession.findFirst({
       where: { joinCode },
-      include: {
-        version: {
-          include: {
-            test: {
-              select: {
-                id: true,
-                title: true,
-                status: true,
-                description: true,
-                instructions: true,
-              },
-            },
-            questionSnapshots: {
-              orderBy: { order: 'asc' },
-            },
-            attempts: {
-              where: { userId },
-              select: { id: true, attemptNumber: true, status: true, expiresAt: true },
-            },
-          },
-        },
-      },
+      select: { id: true, versionId: true },
     });
 
     if (!session) {
       throw new NotFoundException('Không tìm thấy phòng thi với mã đã cung cấp');
     }
 
-    if (session.status !== 'ACTIVE') {
-      throw new BadRequestException('Phòng thi chưa mở hoặc đã kết thúc');
-    }
-
-    if (session.version.test.status === 'CLOSED') {
-      throw new BadRequestException('Bài kiểm tra này đã bị đóng bởi người tạo');
-    }
-
-    if (session.version.questionSnapshots.length === 0) {
-      throw new BadRequestException('Bài kiểm tra chưa có câu hỏi nào để làm bài');
-    }
-
-    // 1. Kiểm tra bài làm đang dang dở (IN_PROGRESS)
-    const activeAttempt = session.version.attempts.find((a) => a.status === 'IN_PROGRESS');
-    if (activeAttempt) {
-      const cutoff = expirationCutoff();
-      // Nếu có timeLimit và đã quá hạn (cộng 30s grace period) -> tự động submit
-      if (activeAttempt.expiresAt && activeAttempt.expiresAt <= cutoff) {
-        await this.submitExpiredAttempt(
-          activeAttempt.id,
-          activeAttempt.expiresAt,
-          cutoff,
-          session.version.id,
-        );
-      } else {
-        return this.getAttemptDetail(userId, activeAttempt.id);
-      }
-    }
-
-    const now = new Date();
-    const expiresAt = session.version.timeLimitMinutes
-      ? new Date(now.getTime() + session.version.timeLimitMinutes * 60 * 1000)
-      : null;
-
-    // 3. Xử lý xáo trộn câu hỏi và đáp án
-    // Luôn xáo trộn thứ tự câu hỏi và phương án trắc nghiệm cho mỗi lượt làm bài (attempt)
-    // để đảm bảo tính công bằng và chống gian lận (tránh đáp án đúng luôn rơi vào lựa chọn A)
-    const snapshots = [...session.version.questionSnapshots];
-    if (snapshots.length > 1) {
-      this.shuffleArray(snapshots);
-    }
-
-    const questionOrderItems = snapshots.map((snapshot) => {
-      let shuffledOptionIds: string[] | null = null;
-      if (
-        Array.isArray(snapshot.options) &&
-        snapshot.options.length > 1 &&
-        (snapshot.type === 'SINGLE_CHOICE' || snapshot.type === 'MULTIPLE_CHOICE')
-      ) {
-        const rawOpts = snapshot.options as Array<{ id?: string; text?: string }>;
-        const optsCopy = [...rawOpts];
-        this.shuffleArray(optsCopy);
-        shuffledOptionIds = optsCopy.map((o, idx) => String(o.id ?? `opt-${idx}`));
-      }
-      return {
-        snapshotId: snapshot.id,
-        shuffledOptionIds,
-      };
-    });
-
-    // 4. Khởi tạo nguyên tử trong Prisma transaction
     const attempt = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${session.version.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${session.versionId} FOR UPDATE`;
+      const lockedSession = await tx.testSession.findUnique({
+        where: { id: session.id },
+        include: {
+          version: {
+            include: {
+              test: { select: { status: true } },
+              questionSnapshots: { orderBy: { order: 'asc' } },
+            },
+          },
+        },
+      });
+      if (!lockedSession || lockedSession.versionId !== session.versionId) {
+        throw new NotFoundException('Không tìm thấy phòng thi với mã đã cung cấp');
+      }
+      const now = new Date();
+      assertSessionOpen(lockedSession, now);
+      const { version } = lockedSession;
+      if (version.questionSnapshots.length === 0) {
+        throw new BadRequestException('Bài kiểm tra chưa có câu hỏi nào để làm bài');
+      }
+
       const activeAttempt = await tx.attempt.findFirst({
         where: {
-          versionId: session.version.id,
+          versionId: version.id,
           userId,
           status: 'IN_PROGRESS',
         },
-        select: { id: true },
+        select: { id: true, expiresAt: true },
       });
-      if (activeAttempt) return activeAttempt;
+      if (activeAttempt) {
+        const cutoff = expirationCutoff(now);
+        if (!activeAttempt.expiresAt || activeAttempt.expiresAt > cutoff) return activeAttempt;
+        await this.claimExpiredAttempt(tx, activeAttempt.id, activeAttempt.expiresAt, cutoff);
+      }
 
       const completedAttempts = await tx.attempt.count({
         where: {
-          versionId: session.version.id,
+          versionId: version.id,
           userId,
           status: { not: 'IN_PROGRESS' },
         },
       });
-      if (completedAttempts >= session.version.maxAttempts) {
-        throw new BadRequestException('Bạn đã sử dụng hết số lượt làm bài cho phép');
-      }
+      // Commit any expiration even if no further attempt is available.
+      if (completedAttempts >= version.maxAttempts) return null;
+
+      const startedAt = new Date();
+      const expiresAt = version.timeLimitMinutes
+        ? new Date(startedAt.getTime() + version.timeLimitMinutes * 60_000)
+        : null;
+      const snapshots = [...version.questionSnapshots];
+      if (snapshots.length > 1) this.shuffleArray(snapshots);
+      const questionOrderItems = snapshots.map((snapshot) => {
+        let shuffledOptionIds: string[] | null = null;
+        if (
+          Array.isArray(snapshot.options) &&
+          snapshot.options.length > 1 &&
+          (snapshot.type === 'SINGLE_CHOICE' || snapshot.type === 'MULTIPLE_CHOICE')
+        ) {
+          const rawOpts = snapshot.options as Array<{ id?: string; text?: string }>;
+          const optsCopy = [...rawOpts];
+          this.shuffleArray(optsCopy);
+          shuffledOptionIds = optsCopy.map((o, idx) => String(o.id ?? `opt-${idx}`));
+        }
+        return { snapshotId: snapshot.id, shuffledOptionIds };
+      });
 
       const created = await tx.attempt.create({
         data: {
-          versionId: session.version.id,
+          versionId: version.id,
           sessionId: session.id,
           userId,
           attemptNumber: completedAttempts + 1,
           status: 'IN_PROGRESS',
-          totalPoints: session.version.totalPoints,
-          startedAt: now,
+          totalPoints: version.totalPoints,
+          startedAt,
           expiresAt,
         },
       });
@@ -264,6 +247,7 @@ export class AttemptsService {
       return created;
     });
 
+    if (!attempt) throw new BadRequestException('Bạn đã sử dụng hết số lượt làm bài cho phép');
     return this.getAttemptDetail(userId, attempt.id);
   }
 
@@ -327,20 +311,24 @@ export class AttemptsService {
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
-      const updated = await tx.attempt.updateMany({
-        where: {
-          id: attemptId,
-          status: 'IN_PROGRESS',
-          expiresAt: { lte: cutoff },
-        },
-        data: { status: 'SUBMITTED', submittedAt: expiresAt },
-      });
-
-      if (updated.count === 0) return false;
-      await this.gradingService.gradeSubmittedAttempt(tx, attemptId);
-      return true;
+      return this.claimExpiredAttempt(tx, attemptId, expiresAt, cutoff);
     });
+  }
+
+  private async claimExpiredAttempt(
+    tx: Prisma.TransactionClient,
+    attemptId: string,
+    expiresAt: Date,
+    cutoff: Date,
+  ): Promise<boolean> {
+    await tx.$queryRaw`SELECT id FROM "attempts" WHERE id = ${attemptId} FOR UPDATE`;
+    const updated = await tx.attempt.updateMany({
+      where: { id: attemptId, status: 'IN_PROGRESS', expiresAt: { lte: cutoff } },
+      data: { status: 'SUBMITTED', submittedAt: expiresAt },
+    });
+    if (updated.count !== 1) return false;
+    await this.gradingService.gradeSubmittedAttempt(tx, attemptId);
+    return true;
   }
 
   /**
@@ -624,6 +612,9 @@ export class AttemptsService {
       }
 
       const submittedAt = new Date();
+      if (attempt.expiresAt && attempt.expiresAt <= expirationCutoff(submittedAt)) {
+        throw new BadRequestException('Đã hết thời gian nộp bài thi');
+      }
       const submitted = await tx.attempt.updateMany({
         where: { id: attemptId, userId, status: 'IN_PROGRESS' },
         data: {
@@ -631,7 +622,7 @@ export class AttemptsService {
           submittedAt,
         },
       });
-      if (submitted.count === 0) {
+      if (submitted.count !== 1) {
         throw new BadRequestException('Bài làm đã được nộp trước đó hoặc không ở trạng thái mở');
       }
 

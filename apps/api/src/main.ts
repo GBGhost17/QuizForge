@@ -13,6 +13,7 @@ import { requestContext } from './http/request-context';
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  app.enableShutdownHooks();
 
   app.set('trust proxy', env.TRUST_PROXY);
   app.use(requestContext);

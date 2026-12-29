@@ -71,7 +71,7 @@ export const EnvSchema = JwtEnvSchema.and(
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     CORS_ORIGIN: z.string().min(1, 'must not be empty').optional(),
     FRONTEND_URL: z.string().optional(),
-    DATABASE_URL: z.string().min(1).optional(),
+    DATABASE_URL: z.string({ required_error: 'is required' }).trim().min(1, 'must not be empty'),
     MEDIA_STORAGE_DIR: mediaStorageDirSchema,
     TRUST_PROXY: z
       .string()

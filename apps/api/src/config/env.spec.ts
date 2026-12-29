@@ -1,6 +1,7 @@
 import { EnvSchema, formatEnvIssues, loadEnv } from './env';
 import { DEV_JWT_SECRET } from '../modules/auth/auth.constants';
 
+const databaseEnv = { DATABASE_URL: 'postgresql://localhost/quizforge_env_test' };
 const productionWebEnv = {
   CORS_ORIGIN: 'https://quizforge.example',
   FRONTEND_URL: 'https://quizforge.example',
@@ -8,26 +9,26 @@ const productionWebEnv = {
 
 describe('MEDIA_STORAGE_DIR', () => {
   it('defaults to the local media directory and accepts a configured directory', () => {
-    expect(EnvSchema.parse({}).MEDIA_STORAGE_DIR).toBe('./storage/media');
-    expect(EnvSchema.parse({ MEDIA_STORAGE_DIR: './persistent/media' }).MEDIA_STORAGE_DIR).toBe(
-      './persistent/media',
-    );
-    expect(EnvSchema.safeParse({ MEDIA_STORAGE_DIR: ' ' }).success).toBe(false);
+    expect(EnvSchema.parse(databaseEnv).MEDIA_STORAGE_DIR).toBe('./storage/media');
+    expect(
+      EnvSchema.parse({ ...databaseEnv, MEDIA_STORAGE_DIR: './persistent/media' })
+        .MEDIA_STORAGE_DIR,
+    ).toBe('./persistent/media');
+    expect(EnvSchema.safeParse({ ...databaseEnv, MEDIA_STORAGE_DIR: ' ' }).success).toBe(false);
   });
 });
 
 describe('TRUST_PROXY', () => {
   it('defaults to disabled and accepts explicit IP addresses', () => {
-    expect(EnvSchema.parse({}).TRUST_PROXY).toBe(false);
-    expect(EnvSchema.parse({ TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
-    expect(EnvSchema.parse({ TRUST_PROXY: '192.0.2.10, ::1' }).TRUST_PROXY).toEqual([
-      '192.0.2.10',
-      '::1',
-    ]);
+    expect(EnvSchema.parse(databaseEnv).TRUST_PROXY).toBe(false);
+    expect(EnvSchema.parse({ ...databaseEnv, TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(false);
+    expect(EnvSchema.parse({ ...databaseEnv, TRUST_PROXY: '192.0.2.10, ::1' }).TRUST_PROXY).toEqual(
+      ['192.0.2.10', '::1'],
+    );
   });
 
   it.each(['true', '1', 'loopback', '192.0.2.0/24', '192.0.2.10,', ''])('rejects %j', (value) => {
-    const result = EnvSchema.safeParse({ TRUST_PROXY: value });
+    const result = EnvSchema.safeParse({ ...databaseEnv, TRUST_PROXY: value });
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(formatEnvIssues(result.error)).toBe(
@@ -40,6 +41,7 @@ describe('TRUST_PROXY', () => {
 describe('loadEnv() startup validation', () => {
   const originalNodeEnv = process.env.NODE_ENV;
   const originalJwtSecret = process.env.JWT_SECRET;
+  const originalDatabaseUrl = process.env.DATABASE_URL;
   const googleEnv = {
     GOOGLE_CLIENT_ID: '123456789012-abc123.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'GOCSPX-aB2cD3eF4gH5iJ6kL7mN',
@@ -53,7 +55,7 @@ describe('loadEnv() startup validation', () => {
   beforeEach(() => {
     jest.spyOn(process, 'loadEnvFile').mockImplementation(() => undefined);
     googleKeys.forEach((key) => delete process.env[key]);
-    Object.assign(process.env, productionWebEnv);
+    Object.assign(process.env, productionWebEnv, databaseEnv);
   });
 
   const setEnv = (nodeEnv?: string, jwtSecret?: string): void => {
@@ -71,6 +73,8 @@ describe('loadEnv() startup validation', () => {
 
   afterEach(() => {
     setEnv(originalNodeEnv, originalJwtSecret);
+    if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = originalDatabaseUrl;
     googleKeys.forEach((key, index) => {
       const value = originalGoogleEnv[index];
       if (value === undefined) delete process.env[key];
@@ -88,6 +92,16 @@ describe('loadEnv() startup validation', () => {
     setEnv(undefined, undefined);
 
     expect(loadEnv().NODE_ENV).toBe('development');
+  });
+
+  it.each([undefined, '', '   '])('rejects missing or blank DATABASE_URL (%j)', (value) => {
+    setEnv('development', undefined);
+    if (value === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = value;
+
+    expect(() => loadEnv()).toThrow(
+      `Invalid environment configuration: DATABASE_URL: ${value === undefined ? 'is required' : 'must not be empty'}`,
+    );
   });
 
   it('allows development without JWT_SECRET', () => {

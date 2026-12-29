@@ -36,7 +36,7 @@ describe('AuthService', () => {
     passwordResetToken: {
       findUnique: jest.Mock;
       create: jest.Mock;
-      update: jest.Mock;
+      updateMany: jest.Mock;
     };
     $transaction: jest.Mock;
   };
@@ -63,7 +63,7 @@ describe('AuthService', () => {
       passwordResetToken: {
         findUnique: jest.fn(),
         create: jest.fn(),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(mockPrismaService)),
     };
@@ -350,9 +350,9 @@ describe('AuthService', () => {
       });
 
       expect(mockPrismaService.user.update).toHaveBeenCalled();
-      expect(mockPrismaService.passwordResetToken.update).toHaveBeenCalledWith(
+      expect(mockPrismaService.passwordResetToken.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'prt-1' },
+          where: { id: 'prt-1', usedAt: null, expiresAt: { gt: expect.any(Date) } },
           data: expect.objectContaining({ usedAt: expect.any(Date) }),
         }),
       );
