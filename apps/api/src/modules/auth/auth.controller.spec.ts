@@ -30,7 +30,7 @@ describe('AuthController', () => {
     login: jest.fn().mockResolvedValue(mockAuthResponse),
     refresh: jest.fn().mockResolvedValue(mockAuthResponse),
     logout: jest.fn().mockResolvedValue(undefined),
-    forgotPassword: jest.fn().mockResolvedValue({ message: 'Success' }),
+    forgotPassword: jest.fn().mockRejectedValue({ status: 503 }),
     resetPassword: jest.fn().mockResolvedValue({ message: 'Success' }),
     getMe: jest.fn().mockResolvedValue(mockUserProfile),
   };
@@ -124,11 +124,8 @@ describe('AuthController', () => {
     expect(result).toEqual({ message: 'Đăng xuất thành công' });
   });
 
-  it('delegates forgotPassword to AuthService', async () => {
-    const dto = { email: 'user@quizforge.local' };
-    const result = await controller.forgotPassword(dto);
-    expect(mockAuthService.forgotPassword).toHaveBeenCalledWith(dto);
-    expect(result).toEqual({ message: 'Success' });
+  it('propagates unavailable recovery from AuthService', async () => {
+    await expect(controller.forgotPassword()).rejects.toMatchObject({ status: 503 });
   });
 
   it('delegates resetPassword to AuthService', async () => {

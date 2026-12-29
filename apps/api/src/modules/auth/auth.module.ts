@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { PrismaModule } from '../../prisma/prisma.module';
@@ -27,7 +28,21 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, GoogleStrategy, JwtAuthGuard, GoogleAuthGuard, RolesGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    {
+      provide: GoogleStrategy,
+      inject: [ConfigService, AuthService],
+      useFactory: (config: ConfigService, authService: AuthService) =>
+        config.get('GOOGLE_OAUTH_ENABLED') === 'true'
+          ? new GoogleStrategy(config, authService)
+          : null,
+    },
+    JwtAuthGuard,
+    GoogleAuthGuard,
+    RolesGuard,
+  ],
   exports: [AuthService, JwtAuthGuard, GoogleAuthGuard, RolesGuard, JwtModule],
 })
 export class AuthModule {}

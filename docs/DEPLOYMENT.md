@@ -21,14 +21,18 @@ Tham khảo [`.env.example`](../.env.example) để cấu hình local. Trên pro
 | `DATABASE_URL` | Bắt buộc | Dùng tài khoản DB riêng cho app. API dừng trước khi khởi động nếu biến bị thiếu hoặc chỉ chứa khoảng trắng. |
 | `MEDIA_STORAGE_DIR` | `./storage/media` (tương đối với thư mục làm việc của API) | Dùng volume lưu trữ bền vững hỗ trợ hard link; chỉ tiến trình API được ghi. Sao lưu cùng metadata PostgreSQL. Có thể thay bộ lưu trữ cục bộ bằng adapter Supabase Storage sau này. |
 | `JWT_SECRET` | Bắt buộc | Ít nhất 32 ký tự; từ chối giá trị placeholder/dev. Ngoài production, auth dùng dev fallback nếu thiếu. |
-| `GOOGLE_CLIENT_ID` | Bắt buộc khi `NODE_ENV=production` | Phải đúng định dạng Google OAuth web client ID. |
-| `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `NODE_ENV=production` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |
-| `GOOGLE_CALLBACK_URL` | Bắt buộc khi `NODE_ENV=production` | URL HTTPS tuyệt đối tới `/api/v1/auth/google/callback`; không có thông tin đăng nhập, fragment hay host localhost/loopback. |
+| `GOOGLE_OAUTH_ENABLED` | `false` | Chỉ bật khi đã cấu hình đủ ba biến Google bên dưới. Hai endpoint Google trả `503` khi tắt. |
+| `GOOGLE_CLIENT_ID` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | Phải đúng định dạng Google OAuth web client ID. |
+| `GOOGLE_CLIENT_SECRET` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | Ít nhất 16 ký tự (`A-Z`, `a-z`, `0-9`, `_`, `-`); không dùng placeholder/dev secret. |
+| `GOOGLE_CALLBACK_URL` | Bắt buộc khi `GOOGLE_OAUTH_ENABLED=true` | URL tuyệt đối tới `/api/v1/auth/google/callback`, không có thông tin đăng nhập hoặc fragment. Production yêu cầu HTTPS và cấm localhost/loopback. |
+| `PASSWORD_RESET_EMAIL_ENABLED` | `false` | Launch v1 chưa có nhà cung cấp email. API từ chối khởi động nếu đặt `true`; endpoint yêu cầu khôi phục trả `503` mà không tạo token. |
 | `FRONTEND_URL` | Bắt buộc trong production | URL HTTPS tuyệt đối của web app, không có thông tin đăng nhập, fragment hay host loopback. Chỉ dùng cho Google OAuth redirect, không dùng cho CORS. Ngoài production mặc định `http://localhost:5173`. |
 | `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN` | Tuỳ chọn | Auth đọc riêng, mặc định lần lượt `15m` và `7d`; không thuộc schema startup. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Chỉ khi cấu hình Docker Compose | Cấu hình service PostgreSQL và cổng host; API không đọc trực tiếp các biến này. |
 
-API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production kiểm tra và chuẩn hoá từng origin trước khi bật CORS. Ba biến Google được validate vô điều kiện trong production. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
+API chia `CORS_ORIGIN` theo dấu phẩy, bỏ khoảng trắng ở hai đầu từng mục và bật `credentials: true`. Production kiểm tra và chuẩn hoá từng origin trước khi bật CORS. Khi validation thất bại, API dừng trước khi tạo ứng dụng Nest và báo lỗi dạng `NAME: reason` mà không in giá trị env.
+
+Web ẩn nút đăng nhập/đăng ký Google mặc định. Khi đã bật Google trên API, đặt `VITE_GOOGLE_OAUTH_ENABLED=true` trong môi trường build hoặc tệp `.env` của `apps/web` và build lại web. Không đặt Google client secret trong biến `VITE_*`.
 
 Quy tắc bảo mật:
 
@@ -91,7 +95,7 @@ server {
 ## 6. Checklist trước khi lên production
 
 - [ ] `JWT_SECRET` production ≥32 ký tự, không dùng lại secret dev.
-- [ ] Google OAuth credentials thật + callback HTTPS; `FRONTEND_URL` trỏ đến web app production.
+- [ ] Nếu bật Google OAuth: dùng credentials thật và callback HTTPS, đồng thời bật cờ ở cả API lẫn bản build web; `FRONTEND_URL` trỏ đến web app production.
 - [ ] `prisma migrate deploy` thành công trên DB production; có backup gần nhất.
 - [ ] Liveness trả `ok` và readiness trả `ready` sau khi khởi động.
 - [ ] Không có `.env`, secret hay dữ liệu thí sinh trong repository/image.
@@ -119,6 +123,6 @@ Golden path (`apps/web/e2e/golden-path.spec.ts`) yêu cầu API + web + DB đang
 ## 8. Quyết định còn mở trước production
 
 - Chọn hosting cho web, API và PostgreSQL.
-- Chọn email provider; luồng quên mật khẩu hiện tạo token nhưng chưa gửi email.
+- Chọn và tích hợp nhà cung cấp email trước khi bật khôi phục mật khẩu tự động.
 - Chốt chính sách lưu giữ/xoá dữ liệu và trách nhiệm vận hành.
 - Chốt timeout khi mất kết nối, đặc biệt với bài làm không có deadline; worker hiện chỉ xử lý bài có thời điểm hết hạn. Xem [ADR-007](DECISIONS.md#adr-007--independent-attempt-expiration-processing).

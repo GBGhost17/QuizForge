@@ -7,9 +7,12 @@ import type { Profile } from 'passport-google-oauth20';
 describe('GoogleStrategy', () => {
   let strategy: GoogleStrategy;
 
-  const mockConfigService = {
-    get: jest.fn().mockImplementation((key, defaultVal) => defaultVal),
-  };
+  const localConfig = new ConfigService({
+    NODE_ENV: 'test',
+    GOOGLE_CLIENT_ID: '123456789012-abc123.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'GOCSPX-aB2cD3eF4gH5iJ6kL7mN',
+    GOOGLE_CALLBACK_URL: 'http://localhost:3000/api/v1/auth/google/callback',
+  });
 
   const mockAuthService = {
     validateOrCreateGoogleUser: jest.fn(),
@@ -17,10 +20,7 @@ describe('GoogleStrategy', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    strategy = new GoogleStrategy(
-      mockConfigService as unknown as ConfigService,
-      mockAuthService as unknown as AuthService,
-    );
+    strategy = new GoogleStrategy(localConfig, mockAuthService as unknown as AuthService);
   });
 
   it('validates google profile and calls validateOrCreateGoogleUser', async () => {

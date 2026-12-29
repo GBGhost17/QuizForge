@@ -3,6 +3,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -11,8 +12,7 @@ import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config';
-import { PASSWORD_RESET_TOKEN_EXPIRES_HOURS } from './auth.constants';
-import { ForgotPasswordDto, LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
+import { LoginDto, RefreshTokenDto, RegisterDto, ResetPasswordDto } from './dto';
 import type { AuthPayload, AuthResponse, UserProfile } from '@quizforge/shared-types';
 
 @Injectable()
@@ -254,37 +254,9 @@ export class AuthService {
     }
   }
 
-  /**
-   * Requests a password reset token.
-   */
-  async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string; resetToken?: string }> {
-    const email = dto.email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    const genericMessage =
-      'Nếu địa chỉ email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu sẽ được gửi đến bạn.';
-
-    if (!user) {
-      return { message: genericMessage };
-    }
-
-    const rawToken = this.generateRandomToken();
-    const tokenHash = this.hashToken(rawToken);
-    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_EXPIRES_HOURS * 60 * 60 * 1000);
-
-    await this.prisma.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        tokenHash,
-        expiresAt,
-      },
-    });
-
-    return {
-      message: genericMessage,
-    };
+  async forgotPassword(): Promise<never> {
+    // Launch v1 has no mail provider; never create a token that cannot be delivered.
+    throw new ServiceUnavailableException('Khôi phục mật khẩu tự động qua email chưa được bật.');
   }
 
   /**

@@ -45,6 +45,7 @@ describe('Auth Pages Integration', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllEnvs();
   });
 
   describe('LoginPage', () => {
@@ -57,7 +58,14 @@ describe('Auth Pages Integration', () => {
       expect(screen.getByRole('button', { name: /^đăng nhập$/i })).toBeTruthy();
     });
 
-    it('renders Google login button', () => {
+    it('hides Google login by default', () => {
+      vi.stubEnv('VITE_GOOGLE_OAUTH_ENABLED', undefined);
+      renderWithProviders(<LoginPage />);
+      expect(screen.queryByRole('button', { name: /đăng nhập với google/i })).toBeNull();
+    });
+
+    it('renders Google login when enabled', () => {
+      vi.stubEnv('VITE_GOOGLE_OAUTH_ENABLED', 'true');
       renderWithProviders(<LoginPage />);
       expect(screen.getByRole('button', { name: /đăng nhập với google/i })).toBeTruthy();
     });
@@ -169,7 +177,14 @@ describe('Auth Pages Integration', () => {
       fireEvent.change(passwordInput, { target: { value: 'P@ssw0rdđ' } });
       expect(passwordInput.value).toBe('P@ssw0rdd');
     });
-    it('renders Google register button', () => {
+    it('hides Google registration when disabled', () => {
+      vi.stubEnv('VITE_GOOGLE_OAUTH_ENABLED', 'false');
+      renderWithProviders(<RegisterPage />);
+      expect(screen.queryByRole('button', { name: /đăng ký với google/i })).toBeNull();
+    });
+
+    it('renders Google registration when enabled', () => {
+      vi.stubEnv('VITE_GOOGLE_OAUTH_ENABLED', 'true');
       renderWithProviders(<RegisterPage />);
       expect(screen.getByRole('button', { name: /đăng ký với google/i })).toBeTruthy();
     });
@@ -250,26 +265,14 @@ describe('Auth Pages Integration', () => {
   });
 
   describe('ForgotPasswordPage', () => {
-    it('submits email and displays success notification', async () => {
-      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
-        data: { message: 'Nếu email tồn tại, link đặt lại mật khẩu đã được gửi.' },
-      });
-
+    it('shows unavailable recovery without offering to send an email', () => {
       renderWithProviders(<ForgotPasswordPage />);
-
-      fireEvent.change(screen.getByLabelText(/địa chỉ email đã đăng ký/i), {
-        target: { value: 'forgot@quizforge.local' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: /gửi yêu cầu khôi phục/i }));
-
-      await waitFor(() => {
-        expect(postSpy).toHaveBeenCalledWith('/auth/forgot-password', {
-          email: 'forgot@quizforge.local',
-        });
-        expect(screen.getByText(/tồn tại trong hệ thống/i)).toBeTruthy();
-      });
-
-      postSpy.mockRestore();
+      expect(screen.getByText('Khôi phục mật khẩu tự động qua email chưa được bật.')).toBeTruthy();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(
+        screen.getByRole('link', { name: /quay lại trang đăng nhập/i }).getAttribute('href'),
+      ).toBe('/login');
     });
   });
 

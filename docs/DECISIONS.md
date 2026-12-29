@@ -34,7 +34,8 @@ Email delivery, guest identity, exact import grammar, hosting, timeouts, data re
 - Stateful long-lived Refresh Tokens (default 7 days) generated as cryptographically secure 32-byte random hex strings, stored strictly as SHA-256 hashes in the PostgreSQL `refresh_tokens` table.
 - Automatic single-use Token Rotation: refreshing an access token revokes the old refresh token and creates a new one in an atomic database transaction. Token replay detection immediately blocks reuse of revoked tokens.
 - Explicit Logout marks refresh tokens as revoked (`revokedAt = now`).
-- Password reset uses single-use SHA-256 hashed tokens with 1-hour expiration. Successful password reset revokes all active refresh tokens for that account.
+- Google OAuth is opt-in on the API and web build. Disabled API endpoints return `503` before Passport can redirect or issue tokens.
+- Launch v1 does not issue password-reset tokens because no mail provider is configured. Enabling email recovery fails startup; the request endpoint returns `503`. Reset still consumes existing unexpired SHA-256 hashed tokens atomically and revokes all active refresh tokens for the account.
 **Consequences:** Frontend clients must store and transmit access tokens in headers and handle automatic refresh upon 401. Database query is required only during refresh, profile validation, or token revocation.
 **Alternatives:** HttpOnly cookies (higher CSRF surface, tricky with cross-origin or native apps), database-only sessions (requires DB lookup on every single request).
 

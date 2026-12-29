@@ -29,6 +29,11 @@
     "typescript-eslint": "^8.0.0"
   },
   "pnpm": {
+    "overrides": {
+      "express>body-parser": "2.4.0",
+      "@nestjs/platform-express>multer": "2.5.0",
+      "@prisma/config@6.19.3>effect": "3.22.1"
+    },
     "onlyBuiltDependencies": [
       "@nestjs/core",
       "@prisma/client",

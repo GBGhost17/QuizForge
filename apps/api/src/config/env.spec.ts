@@ -48,6 +48,8 @@ describe('loadEnv() startup validation', () => {
     GOOGLE_CALLBACK_URL: 'https://api.quizforge.example/api/v1/auth/google/callback',
   };
   const googleKeys = Object.keys(googleEnv) as Array<keyof typeof googleEnv>;
+  const flagKeys = ['GOOGLE_OAUTH_ENABLED', 'PASSWORD_RESET_EMAIL_ENABLED'] as const;
+  const originalFlags = flagKeys.map((key) => process.env[key]);
   const originalGoogleEnv = googleKeys.map((key) => process.env[key]);
   const webKeys = Object.keys(productionWebEnv) as Array<keyof typeof productionWebEnv>;
   const originalWebEnv = webKeys.map((key) => process.env[key]);
@@ -55,6 +57,7 @@ describe('loadEnv() startup validation', () => {
   beforeEach(() => {
     jest.spyOn(process, 'loadEnvFile').mockImplementation(() => undefined);
     googleKeys.forEach((key) => delete process.env[key]);
+    flagKeys.forEach((key) => delete process.env[key]);
     Object.assign(process.env, productionWebEnv, databaseEnv);
   });
 
@@ -72,6 +75,11 @@ describe('loadEnv() startup validation', () => {
   };
 
   afterEach(() => {
+    flagKeys.forEach((key, index) => {
+      const value = originalFlags[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
     setEnv(originalNodeEnv, originalJwtSecret);
     if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = originalDatabaseUrl;
@@ -154,8 +162,33 @@ describe('loadEnv() startup validation', () => {
   it('accepts valid production JWT and Google OAuth configuration', () => {
     setEnv('production', 'a'.repeat(48));
     Object.assign(process.env, googleEnv);
+    process.env.GOOGLE_OAUTH_ENABLED = 'true';
 
-    expect(loadEnv().NODE_ENV).toBe('production');
+    expect(loadEnv()).toMatchObject({ NODE_ENV: 'production', GOOGLE_OAUTH_ENABLED: true });
+  });
+
+  it.each([undefined, 'false'])(
+    'starts production without Google credentials with flag %s',
+    (flag) => {
+      setEnv('production', 'a'.repeat(48));
+      if (flag !== undefined) process.env.GOOGLE_OAUTH_ENABLED = flag;
+      expect(loadEnv()).toMatchObject({
+        GOOGLE_OAUTH_ENABLED: false,
+        PASSWORD_RESET_EMAIL_ENABLED: false,
+      });
+    },
+  );
+
+  it.each(flagKeys)('rejects non-boolean %s', (flag) => {
+    process.env[flag] = 'yes';
+    expect(() => loadEnv()).toThrow(`${flag}: must be true or false`);
+  });
+
+  it('fails startup when password recovery email is enabled without a provider', () => {
+    process.env.PASSWORD_RESET_EMAIL_ENABLED = 'true';
+    expect(() => loadEnv()).toThrow(
+      'PASSWORD_RESET_EMAIL_ENABLED: cannot be enabled because no mail provider is configured',
+    );
   });
 
   it.each([
@@ -213,9 +246,10 @@ describe('loadEnv() startup validation', () => {
   it.each(googleKeys)('rejects production without %s', (key) => {
     setEnv('production', 'a'.repeat(48));
     Object.assign(process.env, googleEnv);
+    process.env.GOOGLE_OAUTH_ENABLED = 'true';
     delete process.env[key];
 
-    expect(() => loadEnv()).toThrow(`${key}: is required in production`);
+    expect(() => loadEnv()).toThrow(`${key}: is required when GOOGLE_OAUTH_ENABLED is true`);
   });
 
   it.each([
@@ -233,7 +267,7 @@ describe('loadEnv() startup validation', () => {
     ['GOOGLE_CALLBACK_URL', 'https://user:sensitive@api.quizforge.example/callback'],
   ])('rejects invalid %s without echoing its value', (key, value) => {
     setEnv('production', 'a'.repeat(48));
-    Object.assign(process.env, googleEnv, { [key]: value });
+    Object.assign(process.env, googleEnv, { GOOGLE_OAUTH_ENABLED: 'true', [key]: value });
 
     expect(() => loadEnv()).toThrow(`Invalid environment configuration: ${key}:`);
     try {
