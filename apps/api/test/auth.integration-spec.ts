@@ -133,4 +133,33 @@ describe('Auth Integration Tests (Stage S03)', () => {
     const newLogin = await authService.login({ email: testEmail, password: newPassword });
     expect(newLogin.accessToken).toBeDefined();
   });
+
+  it('allows only one concurrent reset with the same token', async () => {
+    const token = 'test-integration-concurrent-reset-token';
+    const tokenHash = authService.hashToken(token);
+    await prisma.passwordResetToken.create({
+      data: { userId: createdUserId, tokenHash, expiresAt: new Date(Date.now() + 60_000) },
+    });
+
+    const passwords = ['FirstNewPassword123', 'SecondNewPassword456'];
+    const results = await Promise.allSettled(
+      passwords.map((newPassword) => authService.resetPassword({ token, newPassword })),
+    );
+    expect(results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'fulfilled' }),
+        expect.objectContaining({
+          status: 'rejected',
+          reason: expect.objectContaining({
+            message: 'Mã khôi phục mật khẩu không hợp lệ hoặc đã hết hạn',
+          }),
+        }),
+      ]),
+    );
+    const winner = passwords[results.findIndex((result) => result.status === 'fulfilled')];
+    if (!winner) throw new Error('No reset succeeded');
+    await expect(authService.login({ email: testEmail, password: winner })).resolves.toMatchObject({
+      user: { id: createdUserId },
+    });
+  });
 });

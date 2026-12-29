@@ -846,9 +846,12 @@ export class TestsService {
     }
 
     const versionIds = test.versions.map((v) => v.id);
-    const now = new Date();
 
     await this.prisma.$transaction(async (tx) => {
+      for (const versionId of [...versionIds].sort()) {
+        await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
+      }
+      const now = new Date();
       await tx.test.update({
         where: { id: testId },
         data: { status: 'CLOSED' },
@@ -864,11 +867,6 @@ export class TestsService {
           endsAt: now,
         },
       });
-
-      const orderedVersionIds = [...versionIds].sort();
-      for (const versionId of orderedVersionIds) {
-        await tx.$queryRaw`SELECT id FROM "test_versions" WHERE id = ${versionId} FOR UPDATE`;
-      }
 
       const inProgressAttempts = await tx.attempt.findMany({
         where: {

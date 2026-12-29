@@ -295,32 +295,33 @@ export class AuthService {
 
     const resetRecord = await this.prisma.passwordResetToken.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      select: { id: true, userId: true, usedAt: true, expiresAt: true },
     });
 
-    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
+    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt <= new Date()) {
       throw new BadRequestException('Mã khôi phục mật khẩu không hợp lệ hoặc đã hết hạn');
     }
 
     const newPasswordHash = await this.hashPassword(dto.newPassword);
 
     await this.prisma.$transaction(async (tx) => {
-      // 1. Update user password
+      const now = new Date();
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: { id: resetRecord.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (consumed.count !== 1) {
+        throw new BadRequestException('Mã khôi phục mật khẩu không hợp lệ hoặc đã hết hạn');
+      }
+
       await tx.user.update({
         where: { id: resetRecord.userId },
         data: { passwordHash: newPasswordHash },
       });
 
-      // 2. Mark reset token as used
-      await tx.passwordResetToken.update({
-        where: { id: resetRecord.id },
-        data: { usedAt: new Date() },
-      });
-
-      // 3. Invalidate all active sessions across devices
       await tx.refreshToken.updateMany({
         where: { userId: resetRecord.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: now },
       });
     });
 

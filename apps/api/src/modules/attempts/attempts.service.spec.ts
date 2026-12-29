@@ -26,8 +26,11 @@ describe('AttemptsService', () => {
     id: 'sess-1',
     joinCode: 'ABC123',
     status: 'ACTIVE',
+    startsAt: null,
+    endsAt: null,
     version: {
       id: 'ver-1',
+      isPublished: true,
       title: 'Math Quiz',
       description: 'Quiz description',
       instructions: 'Do your best',
@@ -50,6 +53,7 @@ describe('AttemptsService', () => {
   const mockPrisma = {
     testSession: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
     },
     $queryRaw: jest.fn(),
     attempt: {
@@ -145,8 +149,9 @@ describe('AttemptsService', () => {
 
   describe('startOrResumeAttempt', () => {
     it('reuses an active attempt found after acquiring the version lock', async () => {
-      mockPrisma.testSession.findFirst.mockResolvedValue(mockSession);
-      mockPrisma.attempt.findFirst.mockResolvedValue({ id: 'att-active' });
+      mockPrisma.testSession.findFirst.mockResolvedValue({ id: 'sess-1', versionId: 'ver-1' });
+      mockPrisma.testSession.findUnique.mockResolvedValue({ ...mockSession, versionId: 'ver-1' });
+      mockPrisma.attempt.findFirst.mockResolvedValue({ id: 'att-active', expiresAt: null });
       const detail = jest.spyOn(service, 'getAttemptDetail').mockResolvedValue({} as never);
 
       await service.startOrResumeAttempt('user-1', 'ABC123');
@@ -154,7 +159,7 @@ describe('AttemptsService', () => {
       expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
       expect(mockPrisma.attempt.findFirst).toHaveBeenCalledWith({
         where: { versionId: 'ver-1', userId: 'user-1', status: 'IN_PROGRESS' },
-        select: { id: true },
+        select: { id: true, expiresAt: true },
       });
       expect(mockPrisma.attempt.create).not.toHaveBeenCalled();
       expect(detail).toHaveBeenCalledWith('user-1', 'att-active');

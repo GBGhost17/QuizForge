@@ -171,6 +171,105 @@ describe('Grading & Result Release Integration Tests (Stage S09)', () => {
     return attempts.submitAttempt(userId, detail.id);
   };
 
+  it('only admits participants during the configured availability window', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL' });
+    const now = new Date();
+    const startsAt = new Date(now.getTime() + 60_000);
+    const endsAt = new Date(now.getTime() + 120_000);
+    await prisma.testSession.update({
+      where: { joinCode: fixture.joinCode },
+      data: { startsAt, endsAt },
+    });
+
+    await expect(attempts.getJoinSessionPreview(studentId, fixture.joinCode)).rejects.toThrow(
+      'Phòng thi chưa đến giờ mở',
+    );
+    await expect(attempts.startOrResumeAttempt(studentId, fixture.joinCode)).rejects.toThrow(
+      'Phòng thi chưa đến giờ mở',
+    );
+
+    await prisma.testSession.update({
+      where: { joinCode: fixture.joinCode },
+      data: { startsAt: now },
+    });
+    await expect(
+      attempts.getJoinSessionPreview(studentId, fixture.joinCode),
+    ).resolves.toMatchObject({ canAttempt: true });
+    const attempt = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    expect(attempt.status).toBe('IN_PROGRESS');
+
+    await prisma.testSession.update({
+      where: { joinCode: fixture.joinCode },
+      data: { endsAt: now },
+    });
+    await expect(attempts.getJoinSessionPreview(studentId, fixture.joinCode)).rejects.toThrow(
+      'Phòng thi đã hết giờ tham gia',
+    );
+    await expect(attempts.startOrResumeAttempt(studentId, fixture.joinCode)).rejects.toThrow(
+      'Phòng thi đã hết giờ tham gia',
+    );
+    await expect(attempts.startOrResumeAttempt(otherId, fixture.joinCode)).rejects.toThrow(
+      'Phòng thi đã hết giờ tham gia',
+    );
+  });
+
+  it('does not create an attempt when the teacher closes after the initial session lookup', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL' });
+    const findSession = prisma.testSession.findFirst.bind(prisma.testSession);
+    const lookup = jest.spyOn(prisma.testSession, 'findFirst').mockImplementationOnce((args) => {
+      const query = findSession(args);
+      const then = query.then.bind(query);
+      jest.spyOn(query, 'then').mockImplementation((resolve, reject) =>
+        then(async (session) => {
+          await tests.close(teacherId, fixture.testId);
+          return session;
+        }).then(resolve, reject),
+      );
+      return query;
+    });
+    try {
+      await expect(attempts.startOrResumeAttempt(studentId, fixture.joinCode)).rejects.toThrow(
+        BadRequestException,
+      );
+    } finally {
+      lookup.mockRestore();
+    }
+    const session = await prisma.testSession.findUniqueOrThrow({
+      where: { joinCode: fixture.joinCode },
+    });
+    expect(session.status).toBe('ENDED');
+    expect(await prisma.attempt.count({ where: { sessionId: session.id } })).toBe(0);
+  });
+
+  it('accepts a manual submit in grace but leaves a late attempt to the worker', async () => {
+    const fixture = await createPublishedTest({ releaseMode: 'MANUAL', timeLimitMinutes: 1 });
+    const inGrace = await attempts.startOrResumeAttempt(studentId, fixture.joinCode);
+    const tooLate = await attempts.startOrResumeAttempt(otherId, fixture.joinCode);
+    const now = new Date();
+    const lateDeadline = new Date(now.getTime() - 30_000);
+    await prisma.attempt.update({
+      where: { id: inGrace.id },
+      data: { expiresAt: new Date(now.getTime() - 15_000) },
+    });
+    await prisma.attempt.update({ where: { id: tooLate.id }, data: { expiresAt: lateDeadline } });
+
+    await expect(attempts.submitAttempt(studentId, inGrace.id)).resolves.toMatchObject({
+      status: 'FINALIZED',
+    });
+    await expect(attempts.submitAttempt(otherId, tooLate.id)).rejects.toThrow(
+      'Đã hết thời gian nộp bài thi',
+    );
+    expect(await prisma.attempt.findUniqueOrThrow({ where: { id: tooLate.id } })).toMatchObject({
+      status: 'IN_PROGRESS',
+      submittedAt: null,
+    });
+    await attempts.processExpiredAttempts(now);
+    expect(await prisma.attempt.findUniqueOrThrow({ where: { id: tooLate.id } })).toMatchObject({
+      status: 'FINALIZED',
+      submittedAt: lateDeadline,
+    });
+  });
+
   it('auto-grades, finalizes and releases in ON_FINALIZATION mode without leaking the answer key early', async () => {
     const fixture = await createPublishedTest({
       releaseMode: 'ON_FINALIZATION',
