@@ -8,8 +8,8 @@ QuizForge is a responsive, accessible, full-stack assessment platform for teache
 ## Start here (agents)
 1. Read `docs/PRODUCT_SPEC.md` for requirements and business rules.
 2. Read `docs/ROADMAP.md` for stages, scope, and acceptance gates.
-3. Read `AGENTS.md` and applicable `agent/rules/*.md` before editing code.
-4. Read `agent/skills/README.md` and invoke the relevant skill checklist for the task.
+3. Read `AGENTS.md` and applicable `.agents/rules/*.md` before editing code.
+4. Read `.agents/skills/README.md` and invoke the relevant skill checklist for the task.
 5. Use `docs/DECISIONS.md` to record architecture decisions and unresolved questions.
 6. Follow `prompts/CLAUDE_GITHUB_BOOTSTRAP.md` only for repository bootstrap.
 
@@ -38,7 +38,7 @@ quizforge/
     shared-types/
     validation/
   docs/
-  agent/
+  .agents/
     rules/
     skills/
   prompts/
